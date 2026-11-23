@@ -14,6 +14,21 @@ namespace SymDsp
         public static Signal operator -(Signal a, Signal b) => new(a.Expr - b.Expr);
         public static Signal operator *(Signal a, Signal b) => new(a.Expr * b.Expr);
         public static Signal operator /(Signal a, Signal b) => new(a.Expr / b.Expr);
+
+        public Signal Prev(DspGraph graph, double initialValue = 0.0)
+        {
+            var state = graph.CreateState("z1", initialValue);
+            state.Write(this);
+            return state.Read();
+        }
+
+        public Signal Feedback(DspGraph graph, Func<Signal, Signal, Signal> loopBody, double initialValue = 0.0)
+        {
+            var state = graph.CreateState("fb", initialValue);
+            Signal next = loopBody(this, state.Read());
+            state.Write(next);
+            return next;
+        }
     }
 
     public class StateVar
@@ -45,7 +60,7 @@ namespace SymDsp
         public Signal Input { get; } = new(Variable.New("inSample"));
         public Signal SampleRate { get; } = new(Variable.New("sampleRate"));
 
-        public Signal Param(string name, double defaultValue = 0.0, double min = 0.0, double max = 1.0)
+        public Signal AddParameter(string name, double defaultValue = 0.0, double min = 0.0, double max = 1.0)
         {
             if (!_params.TryGetValue(name, out var desc))
             {
@@ -55,9 +70,9 @@ namespace SymDsp
             return new Signal(desc.Var);
         }
 
-        public StateVar CreateState(string name, double initialValue = 0.0)
+        public StateVar CreateState(string prefix = "state", double initialValue = 0.0)
         {
-            var state = new StateVar(name, initialValue);
+            var state = new StateVar($"{prefix}_{_states.Count}", initialValue);
             _states.Add(state);
             return state;
         }
