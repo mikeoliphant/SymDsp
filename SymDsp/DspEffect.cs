@@ -43,6 +43,12 @@
             string cppCode = CompileCpp<TEffect>(className);
             File.WriteAllText(outputPath, cppCode);
         }
+
+        public static JitDspInstance CompileJit<TEffect>() where TEffect : DspEffect, new()
+        {
+            var (graph, lowered) = BuildAndLower<TEffect>();
+            return LinqJitRunner.Compile(graph, lowered);
+        }
     }
 
 }

@@ -41,6 +41,21 @@ internal class Program
     {
         DspCompiler.EmitCppFile<ModulatedSaturatingFilter>("ModulatedSaturatingFilter.hpp");
         Console.WriteLine(File.ReadAllText("ModulatedSaturatingFilter.hpp"));
+
+
+        var jit = DspCompiler.CompileJit<ModulatedSaturatingFilter>();
+        jit.Prepare(48000.0);
+        jit.SetParameter("cutoffHz", 1500.0);
+        jit.SetParameter("drive", 2.0);
+
+        float[] input = new float[16];
+        float[] output = new float[16];
+        input[0] = 1.0f; // Unit impulse
+
+        jit.Process(input, output);
+
+        jit.Process(input, output);
+        Console.WriteLine("JIT Impulse Response: " + string.Join(", ", output.Select(x => x.ToString("F5"))));
     }
 }
 
