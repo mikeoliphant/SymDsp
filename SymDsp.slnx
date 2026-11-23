@@ -1,3 +1,4 @@
 <Solution>
+  <Project Path="Dependencies/ComputerAlgebra/ComputerAlgebra/ComputerAlgebra.csproj" />
   <Project Path="SymDsp/SymDsp.csproj" />
 </Solution>
