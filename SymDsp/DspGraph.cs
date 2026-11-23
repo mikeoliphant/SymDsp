@@ -15,16 +15,16 @@ namespace SymDsp
         public static Signal operator *(Signal a, Signal b) => new(a.Expr * b.Expr);
         public static Signal operator /(Signal a, Signal b) => new(a.Expr / b.Expr);
 
-        public Signal Prev(DspGraph graph, double initialValue = 0.0)
+        public Signal Prev(double initialValue = 0.0)
         {
-            var state = graph.CreateState("z1", initialValue);
+            var state = DspGraph.Current.CreateState("z1", initialValue);
             state.Write(this);
             return state.Read();
         }
 
-        public Signal Feedback(DspGraph graph, Func<Signal, Signal, Signal> loopBody, double initialValue = 0.0)
+        public Signal Feedback(Func<Signal, Signal, Signal> loopBody, double initialValue = 0.0)
         {
-            var state = graph.CreateState("fb", initialValue);
+            var state = DspGraph.Current.CreateState("fb", initialValue);
             Signal next = loopBody(this, state.Read());
             state.Write(next);
             return next;
@@ -54,11 +54,35 @@ namespace SymDsp
         private readonly List<StateVar> _states = new();
         private readonly Dictionary<string, ParamDescriptor> _params = new();
 
+        private static readonly AsyncLocal<DspGraph?> _current = new();
+
+        public static DspGraph Current =>
+            _current.Value ?? throw new InvalidOperationException(
+                "No active DspGraph. Wrap your DSP construction in 'using (graph.EnterScope())'.");
+
+        public static Signal SampleRate => Current.SampleRateSignal;
+        public static Signal Input => Current.InputSignal;
+
         public IReadOnlyList<StateVar> States => _states;
         public IReadOnlyCollection<ParamDescriptor> Parameters => _params.Values;
 
-        public Signal Input { get; } = new(Variable.New("inSample"));
-        public Signal SampleRate { get; } = new(Variable.New("sampleRate"));
+        public Variable InputVar { get; } = Variable.New("inSample");
+        public Variable SampleRateVar { get; } = Variable.New("sampleRate");
+
+        public Signal InputSignal => new(InputVar);
+        public Signal SampleRateSignal => new(SampleRateVar);
+
+        public IDisposable EnterScope()
+        {
+            var previous = _current.Value;
+            _current.Value = this;
+            return new ScopeRestorer(previous);
+        }
+
+        private sealed class ScopeRestorer(DspGraph? previous) : IDisposable
+        {
+            public void Dispose() => _current.Value = previous;
+        }
 
         public Signal AddParameter(string name, double defaultValue = 0.0, double min = 0.0, double max = 1.0)
         {
