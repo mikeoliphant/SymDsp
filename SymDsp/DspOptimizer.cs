@@ -45,8 +45,12 @@ namespace SymDsp
             }
 
             Analyze(outputExpr);
+
             foreach (var s in graph.States)
-                if (s.NextExpr != null) Analyze(s.NextExpr);
+            {
+                if (s.NextExpr is { } nextExpr)
+                    Analyze(nextExpr);
+            }
 
             var replacements = new Dictionary<Expression, Variable>();
             var blockAssignments = new List<Arrow>();

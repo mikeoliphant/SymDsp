@@ -9,12 +9,12 @@ namespace SymDsp
 
     public sealed class JitDspInstance
     {
-        private readonly Action<float[], float[], double[]> _processDelegate;
+        private readonly Action<float[], float[], int, double[]> _processDelegate;
         private readonly Dictionary<string, int> _paramSlots;
         private readonly double[] _stateAndParams;
 
         internal JitDspInstance(
-            Action<float[], float[], double[]> processDelegate,
+            Action<float[], float[], int, double[]> processDelegate,
             Dictionary<string, int> paramSlots,
             double[] initialStorage)
         {
@@ -31,8 +31,11 @@ namespace SymDsp
                 _stateAndParams[slot] = value;
         }
 
+        public void Process(float[] input, float[] output, int numSamples) =>
+            _processDelegate(input, output, numSamples, _stateAndParams);
+
         public void Process(float[] input, float[] output) =>
-            _processDelegate(input, output, _stateAndParams);
+            _processDelegate(input, output, input.Length, _stateAndParams);
     }
 
     public class LinqExpressionVisitor : ExpressionVisitor<LinqExpr>
@@ -130,14 +133,13 @@ namespace SymDsp
             var storageArrayParam = LinqExpr.Parameter(typeof(double[]), "storage");
 
             var iVar = LinqExpr.Variable(typeof(int), "i");
-            var lenVar = LinqExpr.Variable(typeof(int), "len");
+            var numSamplesParam = LinqExpr.Parameter(typeof(int), "numSamples");
             var breakLabel = LinqExpr.Label("LoopBreak");
 
             var blockBody = new List<LinqExpr>
-        {
-            LinqExpr.Assign(lenVar, LinqExpr.ArrayLength(inArrayParam)),
-            LinqExpr.Assign(sampleRateVar, LinqExpr.ArrayIndex(storageArrayParam, LinqExpr.Constant(0)))
-        };
+            {
+                LinqExpr.Assign(sampleRateVar, LinqExpr.ArrayIndex(storageArrayParam, LinqExpr.Constant(0)))
+            };
 
             // Load parameters from persistent storage
             foreach (var p in graph.Parameters)
@@ -166,9 +168,9 @@ namespace SymDsp
 
             // 3. Build sample loop
             var loopBody = new List<LinqExpr>
-        {
-            LinqExpr.Assign(inSampleVar, LinqExpr.Convert(LinqExpr.ArrayIndex(inArrayParam, iVar), typeof(double)))
-        };
+            {
+                LinqExpr.Assign(inSampleVar, LinqExpr.Convert(LinqExpr.ArrayIndex(inArrayParam, iVar), typeof(double)))
+            };
 
             foreach (var arrow in program.AudioRateAssignments)
             {
@@ -194,7 +196,7 @@ namespace SymDsp
             blockBody.Add(LinqExpr.Assign(iVar, LinqExpr.Constant(0)));
             blockBody.Add(LinqExpr.Loop(
                 LinqExpr.IfThenElse(
-                    LinqExpr.LessThan(iVar, lenVar),
+                    LinqExpr.LessThan(iVar, numSamplesParam),
                     LinqExpr.Block(loopBody),
                     LinqExpr.Break(breakLabel)),
                 breakLabel));
@@ -207,10 +209,10 @@ namespace SymDsp
                     localVar));
             }
 
-            var allLocals = varMap.Values.Concat(new LinqParam[] { iVar, lenVar });
-            var lambda = LinqExpr.Lambda<Action<float[], float[], double[]>>(
+            var allLocals = varMap.Values.Append(iVar);
+            var lambda = LinqExpr.Lambda<Action<float[], float[], int, double[]>>(
                 LinqExpr.Block(allLocals, blockBody),
-                inArrayParam, outArrayParam, storageArrayParam);
+                inArrayParam, outArrayParam, numSamplesParam, storageArrayParam);
 
             return new JitDspInstance(lambda.Compile(), paramSlots, initialValues.ToArray());
         }
