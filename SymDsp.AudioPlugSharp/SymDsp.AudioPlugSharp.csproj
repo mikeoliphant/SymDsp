@@ -11,10 +11,4 @@
 		<ProjectReference Include="..\Dependencies\AudioPlugSharp\AudioPlugSharp\AudioPlugSharp.csproj" />
 		<ProjectReference Include="..\SymDsp\SymDsp.csproj" />
 	</ItemGroup>
-
-	<Target Name="BuildSubmoduleSolution" BeforeTargets="BeforeBuild">
-		<Message Text="Building submodule solution..." Importance="high" />
-		<Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)\..\Dependencies\AudioPlugSharp\AudioPlugSharp.sln&quot; -c $(Configuration)" />
-	</Target>
-
 </Project>
