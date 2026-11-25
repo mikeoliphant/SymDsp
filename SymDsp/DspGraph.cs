@@ -14,6 +14,13 @@ namespace SymDsp
         public static Signal operator -(Signal a, Signal b) => new(a.Expr - b.Expr);
         public static Signal operator *(Signal a, Signal b) => new(a.Expr * b.Expr);
         public static Signal operator /(Signal a, Signal b) => new(a.Expr / b.Expr);
+        public static Signal operator -(Signal a) => new(-a.Expr);
+        public static Signal operator +(Signal a) => a;
+
+        public static Signal operator >(Signal a, Signal b) => new(Call.New("Gt", a.Expr, b.Expr));
+        public static Signal operator <(Signal a, Signal b) => new(Call.New("Lt", a.Expr, b.Expr));
+        public static Signal operator >=(Signal a, Signal b) => new(Call.New("Ge", a.Expr, b.Expr));
+        public static Signal operator <=(Signal a, Signal b) => new(Call.New("Le", a.Expr, b.Expr));
 
         public Signal Prev(double initialValue = 0.0)
         {

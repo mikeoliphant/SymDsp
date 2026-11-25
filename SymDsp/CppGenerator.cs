@@ -27,8 +27,19 @@ namespace SymDsp
             return $"std::pow({Visit(p.Left)}, {Visit(p.Right)})";
         }
 
-        protected override string VisitCall(Call c) =>
-            $"std::{c.Target.Name.ToLowerInvariant()}({string.Join(", ", c.Arguments.Select(Visit))})";
+        protected override string VisitCall(Call c)
+        {
+            var args = c.Arguments.Select(Visit).ToArray();
+            return c.Target.Name switch
+            {
+                "Select" => $"(({args[0]} > 0.5) ? {args[1]} : {args[2]})",
+                "Gt" => $"(({args[0]} > {args[1]}) ? 1.0 : 0.0)",
+                "Lt" => $"(({args[0]} < {args[1]}) ? 1.0 : 0.0)",
+                "Ge" => $"(({args[0]} >= {args[1]}) ? 1.0 : 0.0)",
+                "Le" => $"(({args[0]} <= {args[1]}) ? 1.0 : 0.0)",
+                _ => $"std::{c.Target.Name.ToLowerInvariant()}({string.Join(", ", args)})"
+            };
+        }
 
         private static string FormatDouble(double val)
         {
@@ -50,6 +61,7 @@ namespace SymDsp
             var sb = new StringBuilder();
 
             sb.AppendLine("#pragma once");
+            sb.AppendLine("#include <algorithm>");
             sb.AppendLine("#include <cmath>");
             sb.AppendLine("#include <numbers>");
             sb.AppendLine();

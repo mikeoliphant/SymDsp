@@ -71,6 +71,24 @@ namespace SymDsp
         protected override LinqExpr VisitCall(Call c)
         {
             var args = c.Arguments.Select(Visit).ToArray();
+
+            switch (c.Target.Name)
+            {
+                case "Select":
+                    return LinqExpr.Condition(
+                        LinqExpr.GreaterThan(args[0], LinqExpr.Constant(0.5)),
+                        args[1],
+                        args[2]);
+                case "Gt":
+                    return LinqExpr.Condition(LinqExpr.GreaterThan(args[0], args[1]), LinqExpr.Constant(1.0), LinqExpr.Constant(0.0));
+                case "Lt":
+                    return LinqExpr.Condition(LinqExpr.LessThan(args[0], args[1]), LinqExpr.Constant(1.0), LinqExpr.Constant(0.0));
+                case "Ge":
+                    return LinqExpr.Condition(LinqExpr.GreaterThanOrEqual(args[0], args[1]), LinqExpr.Constant(1.0), LinqExpr.Constant(0.0));
+                case "Le":
+                    return LinqExpr.Condition(LinqExpr.LessThanOrEqual(args[0], args[1]), LinqExpr.Constant(1.0), LinqExpr.Constant(0.0));
+            }
+
             var argTypes = Enumerable.Repeat(typeof(double), args.Length).ToArray();
             var method = typeof(Math).GetMethod(c.Target.Name, argTypes)
                 ?? throw new NotSupportedException($"Math.{c.Target.Name} not found for LINQ JIT.");
