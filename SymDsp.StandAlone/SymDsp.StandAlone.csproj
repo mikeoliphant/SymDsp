@@ -13,6 +13,7 @@
 	  <ProjectReference Include="..\Dependencies\AudioPlugSharp\AudioPlugSharpUILayout\AudioPlugSharpUILayout.csproj" />
 	  <ProjectReference Include="..\Dependencies\AudioPlugSharp\AudioPlugSharp\AudioPlugSharp.csproj" />
 	  <ProjectReference Include="..\SymDsp.AudioPlugSharp\SymDsp.AudioPlugSharp.csproj" />
+	  <ProjectReference Include="..\SymDsp.Examples\SymDsp.Examples.csproj" />
 	  <ProjectReference Include="..\SymDsp.StdLib\SymDsp.StdLib.csproj" />
 	  <ProjectReference Include="..\SymDsp\SymDsp.csproj" />
 	</ItemGroup>

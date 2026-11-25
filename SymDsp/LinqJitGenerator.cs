@@ -116,7 +116,7 @@ namespace SymDsp
                 return p;
             }
 
-            // 1. Allocate persistent slots: [0] = sampleRate, [1..P] = params, [P+1..P+S] = states
+            // Allocate persistent slots: [0] = sampleRate, [1..P] = params, [P+1..P+S] = states
             var initialValues = new List<double> { 48000.0 };
             var paramSlots = new Dictionary<string, int>();
             var stateSlots = new List<(LinqParam LocalVar, int Slot)>();
@@ -145,7 +145,7 @@ namespace SymDsp
 
             var visitor = new LinqExpressionVisitor(varMap);
 
-            // 2. Lambda parameters: (float[] in, float[] out, double[] storage)
+            // Lambda parameters: (float[] in, float[] out, double[] storage)
             var inArrayParam = LinqExpr.Parameter(typeof(float[]), "in");
             var outArrayParam = LinqExpr.Parameter(typeof(float[]), "out");
             var storageArrayParam = LinqExpr.Parameter(typeof(double[]), "storage");
@@ -184,7 +184,7 @@ namespace SymDsp
                     visitor.Visit(arrow.Right)));
             }
 
-            // 3. Build sample loop
+            // Build sample loop
             var loopBody = new List<LinqExpr>
             {
                 LinqExpr.Assign(inSampleVar, LinqExpr.Convert(LinqExpr.ArrayIndex(inArrayParam, iVar), typeof(double)))
@@ -219,7 +219,7 @@ namespace SymDsp
                     LinqExpr.Break(breakLabel)),
                 breakLabel));
 
-            // 4. Write updated z^-1 states back to persistent storage
+            // Write updated z^-1 states back to persistent storage
             foreach (var (localVar, slot) in stateSlots)
             {
                 blockBody.Add(LinqExpr.Assign(
