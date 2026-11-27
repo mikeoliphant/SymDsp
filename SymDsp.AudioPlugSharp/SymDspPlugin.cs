@@ -21,7 +21,11 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
         PluginName = typeof(TEffect).Name;
         PluginCategory = "Fx";
         PluginVersion = "1.0.0";
-        PluginID = (ulong)typeof(TEffect).Name.GetHashCode();
+
+        // Derived from the effect's full type name, so renaming or moving the effect class changes the ID
+        // and DAW sessions lose the plugin. To keep an ID across renames, set PluginID in the derived
+        // plugin's constructor.
+        PluginID = StablePluginId.FromName(typeof(TEffect).FullName ?? typeof(TEffect).Name);
         //HasUserInterface = false; // Uses DAW host's generic parameter sliders
 
         // Build, lower, and JIT-compile the DSP graph once at plugin startup

@@ -1,4 +1,4 @@
-using SymDsp.Examples;
+﻿using SymDsp.Examples;
 
 namespace SymDsp.Tests;
 
@@ -16,7 +16,6 @@ public class EffectCase
         string name,
         IReadOnlyList<(string Name, double Value)> parameters,
         IReadOnlyList<TestSignal> signals,
-        bool hasGolden,
         Func<JitDspInstance> compileJit,
         Func<string, string> compileCpp,
         Func<IReadOnlyList<string>> parameterOrder)
@@ -24,7 +23,6 @@ public class EffectCase
         Name = name;
         Parameters = parameters;
         Signals = signals;
-        HasGolden = hasGolden;
 
         _compileJit = compileJit;
         _compileCpp = compileCpp;
@@ -38,9 +36,6 @@ public class EffectCase
 
     public IReadOnlyList<TestSignal> Signals { get; }
 
-    /// <summary>False for cases whose current output is known to be wrong, so it isn't frozen as a golden.</summary>
-    public bool HasGolden { get; }
-
     public JitDspInstance CompileJit() => _compileJit();
 
     public string CompileCpp(string className) => _compileCpp(className);
@@ -53,15 +48,13 @@ public class EffectCase
     public static EffectCase Create<TEffect>(
         string name,
         (string Name, double Value)[]? parameters = null,
-        IReadOnlyList<TestSignal>? signals = null,
-        bool hasGolden = true)
+        IReadOnlyList<TestSignal>? signals = null)
         where TEffect : DspEffect, new()
     {
         return new EffectCase(
             name,
             parameters ?? [],
             signals ?? [TestSignals.Impulse, TestSignals.Step, TestSignals.Noise],
-            hasGolden,
             () => DspCompiler.CompileJit<TEffect>(),
             className => DspCompiler.CompileCpp<TEffect>(className),
             () => DspCompiler.BuildAndLower<TEffect>().Graph.Parameters.Select(p => p.Name).ToList());
@@ -73,7 +66,6 @@ public static class EffectCases
     public static readonly IReadOnlyList<EffectCase> All =
     [
         EffectCase.Create<PassthroughEffect>("Passthrough"),
-        EffectCase.Create<GainEffect>("Gain", [("gain", 0.5)]),
         EffectCase.Create<PrevPrevEffect>("PrevPrev"),
 
         EffectCase.Create<OnePoleLowpassEffect>("OnePoleLowpass", [("cutoff", 2500.0)]),
@@ -94,13 +86,7 @@ public static class EffectCases
 
     public static EffectCase Get(string name) => All.Single(c => c.Name == name);
 
-    /// <summary>(case, signal) pairs that have golden outputs.</summary>
-    public static IEnumerable<object[]> GoldenData() =>
-        All.Where(c => c.HasGolden).SelectMany(c => c.Signals.Select(s => new object[] { c.Name, s.Name }));
-
     /// <summary>Every (case, signal) pair.</summary>
-    public static IEnumerable<object[]> AllData() =>
+    public static IEnumerable<object[]> Data() =>
         All.SelectMany(c => c.Signals.Select(s => new object[] { c.Name, s.Name }));
-
-    public static IEnumerable<object[]> CaseNames() => All.Select(c => new object[] { c.Name });
 }

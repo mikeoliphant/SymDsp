@@ -1,4 +1,4 @@
-namespace SymDsp.Tests;
+﻿namespace SymDsp.Tests;
 
 /// <summary>
 /// Freezes the current JIT output so refactors can be checked against it. Regenerate with
@@ -10,7 +10,7 @@ public class GoldenTests
     private const double Tolerance = 1e-5;
 
     [Theory]
-    [MemberData(nameof(EffectCases.GoldenData), MemberType = typeof(EffectCases))]
+    [MemberData(nameof(EffectCases.Data), MemberType = typeof(EffectCases))]
     public void JitMatchesGolden(string caseName, string signalName)
     {
         var effectCase = EffectCases.Get(caseName);

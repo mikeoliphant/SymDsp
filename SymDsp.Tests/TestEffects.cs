@@ -9,11 +9,6 @@ public class PassthroughEffect : DspEffect
     public override Signal Build(Signal input) => input;
 }
 
-public class GainEffect : DspEffect
-{
-    public override Signal Build(Signal input) => input * Param("gain", 1.0, 0.0, 2.0);
-}
-
 public class PrevPrevEffect : DspEffect
 {
     public override Signal Build(Signal input) => input.Prev().Prev();

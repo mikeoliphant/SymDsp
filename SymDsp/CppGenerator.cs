@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 using ComputerAlgebra;
 
@@ -7,7 +8,7 @@ namespace SymDsp
 {
     public class CppExpressionVisitor : ExpressionVisitor<string>
     {
-        protected override string VisitConstant(Constant c) => FormatDouble((double)c);
+        protected override string VisitConstant(Constant c) => FormatLiteral((double)c);
         protected override string VisitVariable(Variable v) => v.Name;
         protected override string VisitSum(Sum s) => "(" + string.Join(" + ", s.Terms.Select(Visit)) + ")";
         protected override string VisitProduct(Product p) => "(" + string.Join(" * ", p.Terms.Select(Visit)) + ")";
@@ -41,10 +42,24 @@ namespace SymDsp
             };
         }
 
-        private static string FormatDouble(double val)
+        /// <summary>
+        /// A C++ double literal for the value, the same on every machine. The current culture must not be
+        /// used: with a comma decimal separator, "(x * 0,5)" compiles silently as the comma operator.
+        /// </summary>
+        internal static string FormatLiteral(double val)
         {
-            string str = val.ToString("G17");
-            return str.Contains('.') || str.Contains('E') || str.Contains('e') ? str : str + ".0";
+            if (double.IsNaN(val))
+                return "std::numeric_limits<double>::quiet_NaN()";
+
+            if (double.IsPositiveInfinity(val))
+                return "std::numeric_limits<double>::infinity()";
+
+            if (double.IsNegativeInfinity(val))
+                return "(-std::numeric_limits<double>::infinity())";
+
+            string str = val.ToString("G17", CultureInfo.InvariantCulture);
+
+            return str.Contains('.') || str.Contains('E') ? str : str + ".0";
         }
 
         protected override string VisitUnknown(Expression E)
@@ -63,6 +78,7 @@ namespace SymDsp
             sb.AppendLine("#pragma once");
             sb.AppendLine("#include <algorithm>");
             sb.AppendLine("#include <cmath>");
+            sb.AppendLine("#include <limits>");
             sb.AppendLine("#include <numbers>");
             sb.AppendLine();
             sb.AppendLine($"class {className}");
@@ -70,13 +86,15 @@ namespace SymDsp
             sb.AppendLine("private:");
             sb.AppendLine("    double sampleRate = 48000.0;");
             foreach (var s in graph.States)
-                sb.AppendLine($"    double {s.Var.Name} = {s.InitialValue:G17};");
+                sb.AppendLine($"    double {s.Var.Name} = {CppExpressionVisitor.FormatLiteral(s.InitialValue)};");
 
             sb.AppendLine();
             sb.AppendLine("public:");
 
             foreach (var p in graph.Parameters)
-                sb.AppendLine($"    double {p.Name} = {p.DefaultValue:G17}; // [{p.Min:G17}, {p.Max:G17}]");
+                sb.AppendLine(
+                    $"    double {p.Name} = {CppExpressionVisitor.FormatLiteral(p.DefaultValue)}; " +
+                    $"// [{CppExpressionVisitor.FormatLiteral(p.Min)}, {CppExpressionVisitor.FormatLiteral(p.Max)}]");
 
             sb.AppendLine();
             sb.AppendLine($"    static constexpr int NumParameters = {graph.Parameters.Count};");

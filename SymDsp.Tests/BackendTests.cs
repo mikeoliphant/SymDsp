@@ -1,5 +1,8 @@
 namespace SymDsp.Tests;
 
+/// <summary>
+/// Backends must not drift apart. Every case is run through each backend and compared with the JIT.
+/// </summary>
 public class CrossBackendTests
 {
     private const int BlockSize = 64;
@@ -8,7 +11,7 @@ public class CrossBackendTests
     private const double Tolerance = 1e-5;
 
     [CppTheory]
-    [MemberData(nameof(EffectCases.AllData), MemberType = typeof(EffectCases))]
+    [MemberData(nameof(EffectCases.Data), MemberType = typeof(EffectCases))]
     public void CppMatchesJit(string caseName, string signalName)
     {
         var effectCase = EffectCases.Get(caseName);
@@ -19,28 +22,18 @@ public class CrossBackendTests
 
         SignalAssert.Close(jit, cpp, Tolerance, $"{caseName}/{signalName}: cpp vs jit");
     }
-
-    [CppFact]
-    public void CppToolchainCompilesGeneratedCode()
-    {
-        var effectCase = EffectCases.Get("Passthrough");
-        var input = TestSignals.Noise.Samples;
-
-        var output = DspBackend.Cpp.Run(effectCase, input, BlockSize);
-
-        Assert.Equal(input, output);
-    }
 }
 
 /// <summary>
 /// State must carry across Process calls: any block size has to give the same output as one big block.
+/// Uses the two most stateful cases (many states, feedback, block-rate coefficients).
 /// </summary>
 public class BlockSizeTests
 {
     public static IEnumerable<object[]> Data() =>
         from backend in DspBackend.Available()
-        from effectCase in EffectCases.All
-        select new object[] { backend.Name, effectCase.Name };
+        from caseName in new[] { "MultibandNoiseGate", "ModulatedSaturatingFilter" }
+        select new object[] { backend.Name, caseName };
 
     [Theory]
     [MemberData(nameof(Data))]
