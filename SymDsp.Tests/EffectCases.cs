@@ -8,16 +8,16 @@ namespace SymDsp.Tests;
 /// </summary>
 public class EffectCase
 {
-    private readonly Func<JitDspInstance> _compileJit;
-    private readonly Func<string, string> _compileCpp;
+    private readonly Func<DspPrecision, JitDspInstance> _compileJit;
+    private readonly Func<string, DspPrecision, string> _compileCpp;
     private readonly Func<IReadOnlyList<string>> _parameterOrder;
 
     private EffectCase(
         string name,
         IReadOnlyList<(string Name, double Value)> parameters,
         IReadOnlyList<TestSignal> signals,
-        Func<JitDspInstance> compileJit,
-        Func<string, string> compileCpp,
+        Func<DspPrecision, JitDspInstance> compileJit,
+        Func<string, DspPrecision, string> compileCpp,
         Func<IReadOnlyList<string>> parameterOrder)
     {
         Name = name;
@@ -36,9 +36,10 @@ public class EffectCase
 
     public IReadOnlyList<TestSignal> Signals { get; }
 
-    public JitDspInstance CompileJit() => _compileJit();
+    public JitDspInstance CompileJit(DspPrecision precision = DspPrecision.Double) => _compileJit(precision);
 
-    public string CompileCpp(string className) => _compileCpp(className);
+    public string CompileCpp(string className, DspPrecision precision = DspPrecision.Double) =>
+        _compileCpp(className, precision);
 
     /// <summary>Parameter names in the index order used by the generated C++ SetParameter(int, double).</summary>
     public IReadOnlyList<string> ParameterOrder() => _parameterOrder();
@@ -55,8 +56,8 @@ public class EffectCase
             name,
             parameters ?? [],
             signals ?? [TestSignals.Impulse, TestSignals.Step, TestSignals.Noise],
-            () => DspCompiler.CompileJit<TEffect>(),
-            className => DspCompiler.CompileCpp<TEffect>(className),
+            precision => DspCompiler.CompileJit<TEffect>(precision),
+            (className, precision) => DspCompiler.CompileCpp<TEffect>(className, precision),
             () => DspCompiler.Build<TEffect>().Parameters.Select(p => p.Name).ToList());
     }
 }

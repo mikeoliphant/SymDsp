@@ -26,41 +26,38 @@
             return graph;
         }
 
-        public static string CompileCpp(DspGraph graph, string className)
+        public static string CompileCpp(DspGraph graph, string className, DspPrecision precision = DspPrecision.Double)
         {
-            var (view, lowered) = Lower(graph);
+            var program = DspLowering.Lower(graph, precision, reservedNames: [className]);
 
-            return CppEmitter.EmitClass(className, view, lowered);
+            return CppBackend.Emit(program, className);
         }
 
-        public static string CompileCpp<TEffect>(string? className = null) where TEffect : DspEffect, new() =>
-            CompileCpp(Build<TEffect>(), className ?? typeof(TEffect).Name);
+        public static string CompileCpp<TEffect>(string? className = null, DspPrecision precision = DspPrecision.Double)
+            where TEffect : DspEffect, new() =>
+            CompileCpp(Build<TEffect>(), className ?? typeof(TEffect).Name, precision);
 
-        public static void EmitCppFile<TEffect>(string outputPath, string? className = null)
+        public static void EmitCppFile<TEffect>(
+            string outputPath,
+            string? className = null,
+            DspPrecision precision = DspPrecision.Double)
             where TEffect : DspEffect, new()
         {
-            string cppCode = CompileCpp<TEffect>(className);
+            string cppCode = CompileCpp<TEffect>(className, precision);
 
             File.WriteAllText(outputPath, cppCode);
         }
 
-        public static JitDspInstance CompileJit(DspGraph graph)
+        public static JitDspInstance CompileJit(DspGraph graph, DspPrecision precision = DspPrecision.Double)
         {
-            var (view, lowered) = Lower(graph);
+            var program = DspLowering.Lower(graph, precision);
 
-            return LinqJitRunner.Compile(view, lowered);
+            return LinqBackend.Compile(program);
         }
 
-        public static JitDspInstance CompileJit<TEffect>() where TEffect : DspEffect, new() =>
-            CompileJit(Build<TEffect>());
-
-        // TEMPORARY (migration step 2): lowering still runs on ComputerAlgebra. Replaced in step 3.
-        private static (CaGraphView View, LoweredDspProgram Program) Lower(DspGraph graph)
-        {
-            var view = IrToCa.Convert(graph);
-
-            return (view, DspOptimizer.Lower(view));
-        }
+        public static JitDspInstance CompileJit<TEffect>(DspPrecision precision = DspPrecision.Double)
+            where TEffect : DspEffect, new() =>
+            CompileJit(Build<TEffect>(), precision);
     }
 
 }

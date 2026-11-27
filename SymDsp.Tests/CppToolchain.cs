@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 
 namespace SymDsp.Tests;
@@ -96,8 +96,10 @@ public class CppToolchain
     public static string UnavailableReason { get; private set; } = "";
 
     /// <summary>Compiles the case's driver once per test run and returns the executable path.</summary>
-    public string GetDriver(EffectCase effectCase) =>
-        _drivers.GetOrAdd(effectCase.Name, _ => new Lazy<string>(() => BuildDriver(effectCase))).Value;
+    public string GetDriver(EffectCase effectCase, DspPrecision precision) =>
+        _drivers.GetOrAdd(
+            $"{effectCase.Name}.{precision}",
+            key => new Lazy<string>(() => BuildDriver(effectCase, precision, key))).Value;
 
     public float[] RunDriver(
         string exePath,
@@ -135,12 +137,12 @@ public class CppToolchain
         return output;
     }
 
-    private string BuildDriver(EffectCase effectCase)
+    private string BuildDriver(EffectCase effectCase, DspPrecision precision, string dirName)
     {
-        string dir = Path.Combine(_workRoot, effectCase.Name);
+        string dir = Path.Combine(_workRoot, dirName);
         Directory.CreateDirectory(dir);
 
-        File.WriteAllText(Path.Combine(dir, "Effect.h"), effectCase.CompileCpp("Effect"));
+        File.WriteAllText(Path.Combine(dir, "Effect.h"), effectCase.CompileCpp("Effect", precision));
         File.WriteAllText(Path.Combine(dir, "driver.cpp"), DriverSource);
 
         string exePath = Path.Combine(dir, OperatingSystem.IsWindows() ? "driver.exe" : "driver");

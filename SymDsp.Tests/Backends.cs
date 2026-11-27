@@ -1,4 +1,4 @@
-namespace SymDsp.Tests;
+﻿namespace SymDsp.Tests;
 
 /// <summary>
 /// Runs an effect case over an input signal in blocks, the way a host would.
@@ -8,7 +8,11 @@ public abstract class DspBackend
 {
     public abstract string Name { get; }
 
-    public abstract float[] Run(EffectCase effectCase, float[] input, int blockSize);
+    public abstract float[] Run(
+        EffectCase effectCase,
+        float[] input,
+        int blockSize,
+        DspPrecision precision = DspPrecision.Double);
 
     public override string ToString() => Name;
 
@@ -33,9 +37,9 @@ public class JitBackend : DspBackend
 {
     public override string Name => "jit";
 
-    public override float[] Run(EffectCase effectCase, float[] input, int blockSize)
+    public override float[] Run(EffectCase effectCase, float[] input, int blockSize, DspPrecision precision)
     {
-        var jit = effectCase.CompileJit();
+        var jit = effectCase.CompileJit(precision);
         jit.Prepare(TestSignals.SampleRate);
 
         foreach (var (name, value) in effectCase.Parameters)
@@ -62,12 +66,12 @@ public class CppBackend : DspBackend
 {
     public override string Name => "cpp";
 
-    public override float[] Run(EffectCase effectCase, float[] input, int blockSize)
+    public override float[] Run(EffectCase effectCase, float[] input, int blockSize, DspPrecision precision)
     {
         var toolchain = CppToolchain.Instance
             ?? throw new InvalidOperationException("No C++ toolchain available.");
 
-        string exePath = toolchain.GetDriver(effectCase);
+        string exePath = toolchain.GetDriver(effectCase, precision);
 
         var order = effectCase.ParameterOrder();
         var parameterArgs = effectCase.Parameters.Select(p =>

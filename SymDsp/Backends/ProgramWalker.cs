@@ -1,0 +1,67 @@
+namespace SymDsp
+{
+    /// <summary>
+    /// Walks a lowered program in the one order every backend uses. A backend only implements the hooks:
+    ///
+    ///   BeginProcess (load stored values) → Block assignments → BeginSampleLoop (read the input) →
+    ///   Sample assignments → Output → Commits → EndSampleLoop → EndProcess (store state)
+    /// </summary>
+    internal abstract class ProgramWalker
+    {
+        protected void WalkProcess(LoweredProgram program)
+        {
+            BeginProcess(program);
+
+            foreach (var assign in program.Block)
+                EmitAssign(assign);
+
+            BeginSampleLoop(program);
+
+            foreach (var assign in program.Sample)
+                EmitAssign(assign);
+
+            EmitOutput(program.Output);
+
+            foreach (var commit in program.Commits)
+                EmitCommit(commit);
+
+            EndSampleLoop(program);
+            EndProcess(program);
+        }
+
+        protected abstract void BeginProcess(LoweredProgram program);
+        protected abstract void EmitAssign(Assign assign);
+        protected abstract void BeginSampleLoop(LoweredProgram program);
+        protected abstract void EmitOutput(LExpr output);
+        protected abstract void EmitCommit(Commit commit);
+        protected abstract void EndSampleLoop(LoweredProgram program);
+        protected abstract void EndProcess(LoweredProgram program);
+    }
+
+    /// <summary>Translates a lowered expression into a backend's representation, one hook per node kind.</summary>
+    internal abstract class ExprTranslator<T>
+    {
+        public T Translate(LExpr expr) => expr switch
+        {
+            LConst c => Const(c.Value, c.Type),
+            LRef r => Ref(r.Symbol),
+            LUnary u => Unary(u.Op, Translate(u.Operand), u.Type),
+            LBinary b => Binary(b.Op, Translate(b.Left), Translate(b.Right), b.Left.Type),
+            LIntrinsic i => Intrinsic(i.Fn, i.Args.Select(Translate).ToArray(), i.Type),
+            LSelect s => Select(Translate(s.Condition), Translate(s.IfTrue), Translate(s.IfFalse), s.Type),
+            LConvert c => Convert(Translate(c.Operand), c.Operand.Type, c.Type),
+            _ => throw new NotSupportedException($"Unknown expression {expr.GetType().Name}."),
+        };
+
+        protected abstract T Const(double value, NumType type);
+        protected abstract T Ref(Symbol symbol);
+        protected abstract T Unary(UnaryOp op, T operand, NumType type);
+
+        /// <summary>operandType is the type of both operands; comparisons produce Bool.</summary>
+        protected abstract T Binary(BinaryOp op, T left, T right, NumType operandType);
+
+        protected abstract T Intrinsic(MathFn fn, T[] args, NumType type);
+        protected abstract T Select(T condition, T ifTrue, T ifFalse, NumType type);
+        protected abstract T Convert(T operand, NumType from, NumType to);
+    }
+}

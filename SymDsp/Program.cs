@@ -1,6 +1,4 @@
-﻿using ComputerAlgebra;
-
-namespace SymDsp;
+﻿namespace SymDsp;
 
 public static class FilterBlocks
 {
