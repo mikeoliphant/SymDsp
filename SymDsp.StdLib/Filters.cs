@@ -2,7 +2,8 @@
 
 public static class Filters
 {
-    private static readonly double InvSqrt2 = 1.0 / Math.Sqrt(2.0);
+    // Q of a 2nd-order Butterworth section (and of the allpass an LR4 crossover sums to).
+    private static readonly double ButterworthQ = 1.0 / Math.Sqrt(2.0);
 
     public static Signal OnePoleLowpass(this Signal input, Signal cutoffHz)
     {
@@ -38,7 +39,7 @@ public static class Filters
     {
         Signal w0 = (2.0 * Math.PI * cutoffHz) / DspGraph.SampleRate;
         Signal cosW0 = DspMath.Cos(w0);
-        Signal alpha = DspMath.Sin(w0) * 0.5 * InvSqrt2;
+        Signal alpha = DspMath.Sin(w0) / (2.0 * ButterworthQ);
         Signal invA0 = 1.0 / (1.0 + alpha);
 
         Signal b1 = (1.0 - cosW0) * invA0;
@@ -53,7 +54,7 @@ public static class Filters
     {
         Signal w0 = (2.0 * Math.PI * cutoffHz) / DspGraph.SampleRate;
         Signal cosW0 = DspMath.Cos(w0);
-        Signal alpha = DspMath.Sin(w0) * 0.5 * InvSqrt2;
+        Signal alpha = DspMath.Sin(w0) / (2.0 * ButterworthQ);
         Signal invA0 = 1.0 / (1.0 + alpha);
 
         Signal b0 = (1.0 + cosW0) * 0.5 * invA0;
@@ -71,7 +72,7 @@ public static class Filters
     {
         Signal w0 = (2.0 * Math.PI * cutoffHz) / DspGraph.SampleRate;
         Signal cosW0 = DspMath.Cos(w0);
-        Signal alpha = DspMath.Sin(w0) * 0.5 * InvSqrt2;
+        Signal alpha = DspMath.Sin(w0) / (2.0 * ButterworthQ);
         Signal invA0 = 1.0 / (1.0 + alpha);
 
         Signal b0 = (1.0 - alpha) * invA0;

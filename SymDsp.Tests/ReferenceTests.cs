@@ -71,8 +71,7 @@ public class ReferenceTests
         SignalAssert.Close(expected, RunCase(backend, "OnePoleLowpass", input), Tolerance, "OnePoleLowpass");
     }
 
-    [Theory(Skip = "Known bug: StdLib's ButterworthLP2/HP2/AllpassLR4 compute alpha = sin(w0) * 0.5 / sqrt(2), " +
-                   "which is Q = sqrt(2). Butterworth needs Q = 1/sqrt(2): alpha = sin(w0) / sqrt(2).")]
+    [Theory]
     [MemberData(nameof(DspBackend.AvailableNames), MemberType = typeof(DspBackend))]
     public void ButterworthLP2(string backend)
     {
@@ -109,6 +108,53 @@ public class ReferenceTests
 
         SignalAssert.Close(expected, RunCase(backend, "ButterworthLP2", input), Tolerance, "ButterworthLP2");
     }
+
+    /// <summary>
+    /// An LR4 crossover's bands sum to a 2nd-order allpass with the same cutoff, which is exactly what
+    /// AllpassLR4 is for (phase-aligning the other bands in Crossover4LR4).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(DspBackend.AvailableNames), MemberType = typeof(DspBackend))]
+    public void Crossover2SumEqualsAllpassLR4(string backend)
+    {
+        var input = TestSignals.Noise.Samples;
+
+        Assert.Equal(
+            Param(EffectCases.Get("Crossover2Sum"), "cutoff"),
+            Param(EffectCases.Get("AllpassLR4"), "cutoff"));
+
+        var crossoverSum = RunCase(backend, "Crossover2Sum", input);
+        var allpass = RunCase(backend, "AllpassLR4", input);
+
+        SignalAssert.Close(allpass, crossoverSum, 1e-5, "Crossover2Sum vs AllpassLR4");
+    }
+
+    /// <summary>
+    /// The summed bands of an LR4 crossover form an allpass, so the impulse response has unit energy.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CrossoverData))]
+    public void CrossoverSumIsAllpass(string backend, string caseName)
+    {
+        // Long enough for the lowest band (200 Hz) to decay completely.
+        var input = new float[16384];
+        input[0] = 1.0f;
+
+        var output = RunCase(backend, caseName, input);
+        double energy = output.Sum(s => (double)s * s);
+
+        Assert.InRange(energy, 1.0 - 1e-4, 1.0 + 1e-4);
+    }
+
+    public static IEnumerable<object[]> CrossoverData() =>
+        from backend in DspBackend.Available()
+        from caseName in new[] { "Crossover2Sum", "AllpassLR4" }
+        select new object[] { backend.Name, caseName };
+
+    [Theory(Skip = "Known bug: state updates run in sequence, so chained biquads read state that was already " +
+                   "updated this sample (energy 2.495 instead of 1). Fixed by the commit step (migration step 4).")]
+    [MemberData(nameof(DspBackend.AvailableNames), MemberType = typeof(DspBackend))]
+    public void Crossover4SumIsAllpass(string backend) => CrossoverSumIsAllpass(backend, "Crossover4Sum");
 
     [Theory]
     [MemberData(nameof(DspBackend.AvailableNames), MemberType = typeof(DspBackend))]

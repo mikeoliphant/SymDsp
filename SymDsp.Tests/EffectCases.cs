@@ -84,6 +84,8 @@ public static class EffectCases
         EffectCase.Create<ButterworthHP2Effect>("ButterworthHP2", [("cutoff", 2500.0)]),
         EffectCase.Create<AllpassLR4Effect>("AllpassLR4", [("cutoff", 2500.0)]),
         EffectCase.Create<Crossover2SumEffect>("Crossover2Sum", [("cutoff", 2500.0)]),
+        // Crossover4Sum and MultibandNoiseGate goldens include the state-update ordering bug; the
+        // commit-step fix (migration step 4) changes them intentionally.
         EffectCase.Create<Crossover4SumEffect>("Crossover4Sum"),
 
         EffectCase.Create<AmpFollowerEffect>("AmpFollower", signals: TestSignals.All),
