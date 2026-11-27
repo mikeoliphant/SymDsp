@@ -94,10 +94,33 @@ namespace SymDsp
             }
 
             var finalOut = Rewrite(outputExpr);
-            var stateUpdates = graph.States
-                .Where(s => s.NextExpr != null)
-                .Select(s => Arrow.New(s.Var, Rewrite(s.NextExpr!)))
-                .ToList();
+
+            // State updates happen all at once at the end of the sample: every next value must be computed
+            // from this sample's (old) state before any state is assigned. Generators emit the updates one
+            // after another, so any next value that could read a state goes into a temporary first. The
+            // temporaries are computed after every other audio-rate assignment, and before the updates.
+            var stateVars = new HashSet<Variable>(graph.States.Select(s => s.Var));
+            var stateUpdates = new List<Arrow>();
+
+            foreach (var s in graph.States)
+            {
+                if (s.NextExpr is not { } nextExpr)
+                    continue;
+
+                Expression next = Rewrite(nextExpr);
+
+                bool safeToAssignDirectly = next is Constant || (next is Variable v && !stateVars.Contains(v));
+
+                if (!safeToAssignDirectly)
+                {
+                    var tmpVar = Variable.New($"tmp{tmpIndex++}");
+                    audioAssignments.Add(Arrow.New(tmpVar, next));
+
+                    next = tmpVar;
+                }
+
+                stateUpdates.Add(Arrow.New(s.Var, next));
+            }
 
             return new LoweredDspProgram(blockAssignments, audioAssignments, stateUpdates, finalOut);
         }

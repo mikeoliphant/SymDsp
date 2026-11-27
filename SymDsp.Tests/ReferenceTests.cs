@@ -36,8 +36,7 @@ public class ReferenceTests
         SignalAssert.Close(expected, RunCase(backend, "Gain", input), 0.0, "Gain");
     }
 
-    [Theory(Skip = "Known bug: state updates run in sequence, so Prev().Prev() delays by one sample. " +
-                   "Fixed by the commit step (design note, migration step 4).")]
+    [Theory]
     [MemberData(nameof(DspBackend.AvailableNames), MemberType = typeof(DspBackend))]
     public void PrevPrevDelaysByTwoSamples(string backend)
     {
@@ -151,8 +150,7 @@ public class ReferenceTests
         from caseName in new[] { "Crossover2Sum", "AllpassLR4" }
         select new object[] { backend.Name, caseName };
 
-    [Theory(Skip = "Known bug: state updates run in sequence, so chained biquads read state that was already " +
-                   "updated this sample (energy 2.495 instead of 1). Fixed by the commit step (migration step 4).")]
+    [Theory]
     [MemberData(nameof(DspBackend.AvailableNames), MemberType = typeof(DspBackend))]
     public void Crossover4SumIsAllpass(string backend) => CrossoverSumIsAllpass(backend, "Crossover4Sum");
 

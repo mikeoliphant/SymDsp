@@ -74,9 +74,7 @@ public static class EffectCases
     [
         EffectCase.Create<PassthroughEffect>("Passthrough"),
         EffectCase.Create<GainEffect>("Gain", [("gain", 0.5)]),
-
-        // Known bug: acts as a one-sample delay (state-update ordering). See ReferenceTests.
-        EffectCase.Create<PrevPrevEffect>("PrevPrev", hasGolden: false),
+        EffectCase.Create<PrevPrevEffect>("PrevPrev"),
 
         EffectCase.Create<OnePoleLowpassEffect>("OnePoleLowpass", [("cutoff", 2500.0)]),
         EffectCase.Create<SaturatingOnePoleEffect>("SaturatingOnePole", [("cutoff", 2500.0), ("drive", 3.0)]),
@@ -84,8 +82,6 @@ public static class EffectCases
         EffectCase.Create<ButterworthHP2Effect>("ButterworthHP2", [("cutoff", 2500.0)]),
         EffectCase.Create<AllpassLR4Effect>("AllpassLR4", [("cutoff", 2500.0)]),
         EffectCase.Create<Crossover2SumEffect>("Crossover2Sum", [("cutoff", 2500.0)]),
-        // Crossover4Sum and MultibandNoiseGate goldens include the state-update ordering bug; the
-        // commit-step fix (migration step 4) changes them intentionally.
         EffectCase.Create<Crossover4SumEffect>("Crossover4Sum"),
 
         EffectCase.Create<AmpFollowerEffect>("AmpFollower", signals: TestSignals.All),
