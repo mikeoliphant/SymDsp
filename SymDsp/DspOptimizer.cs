@@ -2,21 +2,20 @@
 
 namespace SymDsp
 {
-    public record LoweredDspProgram(
+    internal record LoweredDspProgram(
         IReadOnlyList<Arrow> BlockRateAssignments, // e.g., [tmp0 -> 1.0 / sampleRate, tmp1 -> ...]
         IReadOnlyList<Arrow> AudioRateAssignments, // e.g., [tmp2 -> lpState + tmp1 * (inSample - lpState)]
         IReadOnlyList<Arrow> StateUpdates,         // e.g., [lpState -> tmp2]
         Expression OutputExpression                // e.g., tmp2
     );
 
-    public static class DspOptimizer
+    internal static class DspOptimizer
     {
-        public static LoweredDspProgram Lower(
-            DspGraph graph,
-            Expression outputExpr,
-            IEnumerable<Variable> audioRateInputs)
+        public static LoweredDspProgram Lower(CaGraphView graph)
         {
-            var audioVars = new HashSet<Variable>(audioRateInputs);
+            Expression outputExpr = graph.Output;
+
+            var audioVars = new HashSet<Variable> { graph.InputVar };
             audioVars.UnionWith(graph.States.Select(s => s.Var));
 
             var refCounts = new Dictionary<Expression, int>();

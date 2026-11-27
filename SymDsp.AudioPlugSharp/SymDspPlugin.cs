@@ -28,10 +28,9 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
         PluginID = StablePluginId.FromName(typeof(TEffect).FullName ?? typeof(TEffect).Name);
         //HasUserInterface = false; // Uses DAW host's generic parameter sliders
 
-        // Build, lower, and JIT-compile the DSP graph once at plugin startup
-        var (graph, lowered) = DspCompiler.BuildAndLower<TEffect>();
-        this.graph = graph;
-        jit = LinqJitRunner.Compile(graph, lowered);
+        // Build and JIT-compile the DSP graph once at plugin startup
+        graph = DspCompiler.Build<TEffect>();
+        jit = DspCompiler.CompileJit(graph);
     }
 
     public override void Initialize()

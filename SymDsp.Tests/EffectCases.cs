@@ -57,7 +57,7 @@ public class EffectCase
             signals ?? [TestSignals.Impulse, TestSignals.Step, TestSignals.Noise],
             () => DspCompiler.CompileJit<TEffect>(),
             className => DspCompiler.CompileCpp<TEffect>(className),
-            () => DspCompiler.BuildAndLower<TEffect>().Graph.Parameters.Select(p => p.Name).ToList());
+            () => DspCompiler.Build<TEffect>().Parameters.Select(p => p.Name).ToList());
     }
 }
 

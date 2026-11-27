@@ -6,7 +6,7 @@ using ComputerAlgebra;
 
 namespace SymDsp
 {
-    public class CppExpressionVisitor : ExpressionVisitor<string>
+    internal class CppExpressionVisitor : ExpressionVisitor<string>
     {
         protected override string VisitConstant(Constant c) => FormatLiteral((double)c);
         protected override string VisitVariable(Variable v) => v.Name;
@@ -68,9 +68,9 @@ namespace SymDsp
         }
     }
 
-    public static class CppEmitter
+    internal static class CppEmitter
     {
-        public static string EmitClass(string className, DspGraph graph, LoweredDspProgram program)
+        public static string EmitClass(string className, CaGraphView graph, LoweredDspProgram program)
         {
             var visitor = new CppExpressionVisitor();
             var sb = new StringBuilder();

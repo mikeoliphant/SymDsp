@@ -7,7 +7,7 @@ namespace SymDsp
     using LinqExpr = System.Linq.Expressions.Expression;
     using LinqParam = System.Linq.Expressions.ParameterExpression;
 
-    public sealed class JitDspInstance
+    public class JitDspInstance
     {
         private readonly Action<float[], float[], int, double[]> _processDelegate;
         private readonly Dictionary<string, int> _paramSlots;
@@ -38,7 +38,7 @@ namespace SymDsp
             _processDelegate(input, output, input.Length, _stateAndParams);
     }
 
-    public class LinqExpressionVisitor : ExpressionVisitor<LinqExpr>
+    internal class LinqExpressionVisitor : ExpressionVisitor<LinqExpr>
     {
         private readonly Dictionary<Expression, LinqParam> _varMap;
 
@@ -100,9 +100,9 @@ namespace SymDsp
             throw new NotSupportedException($"Unsupported ComputerAlgebra node in LINQ JIT: {expr.GetType().Name} ({expr})");
     }
 
-    public static class LinqJitRunner
+    internal static class LinqJitRunner
     {
-        public static JitDspInstance Compile(DspGraph graph, LoweredDspProgram program)
+        public static JitDspInstance Compile(CaGraphView graph, LoweredDspProgram program)
         {
             var varMap = new Dictionary<Expression, LinqParam>();
 

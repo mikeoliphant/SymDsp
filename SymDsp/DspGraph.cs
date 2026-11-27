@@ -1,31 +1,34 @@
-﻿using ComputerAlgebra;
-
-namespace SymDsp
+﻿namespace SymDsp
 {
     public readonly struct Signal
     {
-        public Expression Expr { get; }
-        public Signal(Expression expr) => Expr = expr;
+        internal DspNode Node { get; }
 
-        public static implicit operator Signal(double value) => new(Constant.New(value));
-        public static implicit operator Signal(Expression expr) => new(expr);
+        internal Signal(DspNode node) => Node = node;
 
-        public static Signal operator +(Signal a, Signal b) => new(a.Expr + b.Expr);
-        public static Signal operator -(Signal a, Signal b) => new(a.Expr - b.Expr);
-        public static Signal operator *(Signal a, Signal b) => new(a.Expr * b.Expr);
-        public static Signal operator /(Signal a, Signal b) => new(a.Expr / b.Expr);
-        public static Signal operator -(Signal a) => new(-a.Expr);
+        public static implicit operator Signal(double value) => new(new ConstNode(value));
+
+        public static Signal operator +(Signal a, Signal b) => Binary(BinaryOp.Add, a, b);
+        public static Signal operator -(Signal a, Signal b) => Binary(BinaryOp.Sub, a, b);
+        public static Signal operator *(Signal a, Signal b) => Binary(BinaryOp.Mul, a, b);
+        public static Signal operator /(Signal a, Signal b) => Binary(BinaryOp.Div, a, b);
+        public static Signal operator -(Signal a) => new(new UnaryNode(UnaryOp.Neg, a.Node));
         public static Signal operator +(Signal a) => a;
 
-        public static Signal operator >(Signal a, Signal b) => new(Call.New("Gt", a.Expr, b.Expr));
-        public static Signal operator <(Signal a, Signal b) => new(Call.New("Lt", a.Expr, b.Expr));
-        public static Signal operator >=(Signal a, Signal b) => new(Call.New("Ge", a.Expr, b.Expr));
-        public static Signal operator <=(Signal a, Signal b) => new(Call.New("Le", a.Expr, b.Expr));
+        // Comparisons produce a Bool signal: 0 or 1 when used as a number, and the only kind of
+        // condition DspMath.Select accepts.
+        public static Signal operator >(Signal a, Signal b) => Binary(BinaryOp.Gt, a, b);
+        public static Signal operator <(Signal a, Signal b) => Binary(BinaryOp.Lt, a, b);
+        public static Signal operator >=(Signal a, Signal b) => Binary(BinaryOp.Ge, a, b);
+        public static Signal operator <=(Signal a, Signal b) => Binary(BinaryOp.Le, a, b);
+
+        internal static Signal Binary(BinaryOp op, Signal a, Signal b) => new(new BinaryNode(op, a.Node, b.Node));
 
         public Signal Prev(double initialValue = 0.0)
         {
             var state = DspGraph.Current.CreateState("z1", initialValue);
             state.Write(this);
+
             return state.Read();
         }
 
@@ -34,32 +37,66 @@ namespace SymDsp
             var state = DspGraph.Current.CreateState("fb", initialValue);
             Signal next = loopBody(this, state.Read());
             state.Write(next);
+
             return next;
         }
     }
 
-    public class StateVar
+    /// <summary>A value kept from one sample to the next. Reads see the previous sample's value.</summary>
+    public class StateDecl
     {
-        public Variable Var { get; }
-        public double InitialValue { get; }
-        public Expression? NextExpr { get; private set; }
-
-        public StateVar(string name, double initialValue = 0.0)
+        internal StateDecl(string hint, int index, double initialValue)
         {
-            Var = Variable.New(name);
+            Hint = hint;
+            Index = index;
             InitialValue = initialValue;
+
+            ReadNode = new StateReadNode(this);
         }
 
-        public Signal Read() => new(Var);
-        public void Write(Signal next) => NextExpr = next.Expr;
+        /// <summary>Short name used for generated identifiers, for example "z1" or "bq1".</summary>
+        public string Hint { get; }
+
+        /// <summary>Position in the graph's state list.</summary>
+        public int Index { get; }
+
+        public double InitialValue { get; }
+
+        internal StateReadNode ReadNode { get; }
+
+        /// <summary>The value the state takes at the end of the sample, or null if it's never written.</summary>
+        internal DspNode? Next { get; private set; }
+
+        public Signal Read() => new(ReadNode);
+
+        public void Write(Signal next) => Next = next.Node;
     }
 
-    public record ParamDescriptor(string Name, double DefaultValue, double Min, double Max, Variable Var);
+    public class ParamDecl
+    {
+        internal ParamDecl(string name, double defaultValue, double min, double max)
+        {
+            Name = name;
+            DefaultValue = defaultValue;
+            Min = min;
+            Max = max;
+
+            Node = new ParamNode(this);
+        }
+
+        public string Name { get; }
+        public double DefaultValue { get; }
+        public double Min { get; }
+        public double Max { get; }
+
+        internal ParamNode Node { get; }
+    }
 
     public class DspGraph
     {
-        private readonly List<StateVar> _states = new();
-        private readonly Dictionary<string, ParamDescriptor> _params = new();
+        private readonly List<StateDecl> _states = new();
+        private readonly List<ParamDecl> _params = new();
+        private readonly Dictionary<string, ParamDecl> _paramsByName = new();
 
         private static readonly AsyncLocal<DspGraph?> _current = new();
 
@@ -70,41 +107,51 @@ namespace SymDsp
         public static Signal SampleRate => Current.SampleRateSignal;
         public static Signal Input => Current.InputSignal;
 
-        public IReadOnlyList<StateVar> States => _states;
-        public IReadOnlyCollection<ParamDescriptor> Parameters => _params.Values;
+        public IReadOnlyList<StateDecl> States => _states;
 
-        public Variable InputVar { get; } = Variable.New("inSample");
-        public Variable SampleRateVar { get; } = Variable.New("sampleRate");
+        /// <summary>Parameters in the order they were declared. Generated code indexes them in this order.</summary>
+        public IReadOnlyList<ParamDecl> Parameters => _params;
 
-        public Signal InputSignal => new(InputVar);
-        public Signal SampleRateSignal => new(SampleRateVar);
+        internal InputNode InputNode { get; } = new();
+        internal SampleRateNode SampleRateNode { get; } = new();
+
+        /// <summary>The effect's output, set when the graph is built.</summary>
+        internal DspNode? Output { get; set; }
+
+        public Signal InputSignal => new(InputNode);
+        public Signal SampleRateSignal => new(SampleRateNode);
 
         public IDisposable EnterScope()
         {
             var previous = _current.Value;
             _current.Value = this;
+
             return new ScopeRestorer(previous);
         }
 
-        private sealed class ScopeRestorer(DspGraph? previous) : IDisposable
+        private class ScopeRestorer(DspGraph? previous) : IDisposable
         {
             public void Dispose() => _current.Value = previous;
         }
 
         public Signal AddParameter(string name, double defaultValue = 0.0, double min = 0.0, double max = 1.0)
         {
-            if (!_params.TryGetValue(name, out var desc))
+            if (!_paramsByName.TryGetValue(name, out var decl))
             {
-                desc = new ParamDescriptor(name, defaultValue, min, max, Variable.New(name));
-                _params[name] = desc;
+                decl = new ParamDecl(name, defaultValue, min, max);
+
+                _params.Add(decl);
+                _paramsByName[name] = decl;
             }
-            return new Signal(desc.Var);
+
+            return new Signal(decl.Node);
         }
 
-        public StateVar CreateState(string prefix = "state", double initialValue = 0.0)
+        public StateDecl CreateState(string hint = "state", double initialValue = 0.0)
         {
-            var state = new StateVar($"{prefix}_{_states.Count}", initialValue);
+            var state = new StateDecl(hint, _states.Count, initialValue);
             _states.Add(state);
+
             return state;
         }
     }
