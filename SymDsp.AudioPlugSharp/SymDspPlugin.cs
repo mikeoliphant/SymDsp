@@ -63,9 +63,19 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
 
         parameters = graph.Parameters.Select(p => (p.Name, GetParameter(p.Name))).ToArray();
 
-        jit.Prepare(Host.SampleRate);
-
         AllocateScratchBuffers(Host.MaxAudioBufferSize);
+    }
+
+    /// <summary>
+    /// Called when the device opens or its format changes, while nothing processes. Initialize runs before that,
+    /// with no device rate known yet, so the effect is prepared here: coefficients, LFO rates and delay buffer sizes
+    /// all depend on the rate.
+    /// </summary>
+    public override void InitializeProcessing()
+    {
+        base.InitializeProcessing();
+
+        jit.Prepare(Host.SampleRate);
     }
 
     public override void SetMaxAudioBufferSize(uint maxSamples, EAudioBitsPerSample bitsPerSample)
