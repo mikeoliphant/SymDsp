@@ -27,6 +27,9 @@ namespace SymDsp
         Le,
         Gt,
         Ge,
+
+        /// <summary>Integer bitwise and. Only lowering creates it, for ring-buffer indices.</summary>
+        BitAnd,
     }
 
     internal enum MathFn
@@ -129,5 +132,25 @@ namespace SymDsp
 
         public override DspType Type =>
             IfTrue.Type == DspType.Bool && IfFalse.Type == DspType.Bool ? DspType.Bool : DspType.Real;
+    }
+
+    /// <summary>
+    /// One tap of a delay line: the line's signal, Length samples ago. Lowering clamps the length to
+    /// [MinSamples, MaxSeconds × sample rate + MaxSamples] and truncates it to whole samples.
+    /// </summary>
+    internal class DelayReadNode(DelayLine line, DspNode length, int minSamples, double maxSeconds, double maxSamples)
+        : DspNode
+    {
+        public DelayLine Line { get; } = line;
+        public DspNode Length { get; } = length;
+
+        /// <summary>0 for plain delays. 1 for the tap a delay feedback loop reads, since it can't see the
+        /// value it's about to write.</summary>
+        public int MinSamples { get; } = minSamples;
+
+        public double MaxSeconds { get; } = maxSeconds;
+        public double MaxSamples { get; } = maxSamples;
+
+        public override DspType Type => DspType.Real;
     }
 }

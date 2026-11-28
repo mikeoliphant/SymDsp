@@ -10,6 +10,9 @@ namespace SymDsp
         F64,
         F32,
         Bool,
+
+        /// <summary>32-bit integer, for ring-buffer indices.</summary>
+        I32,
     }
 
     internal abstract class Symbol(NumType type)
@@ -38,6 +41,49 @@ namespace SymDsp
     }
 
     internal class TempSymbol(NumType type) : Symbol(type);
+
+    /// <summary>A delay line's buffer. Its type is the element type (the sample type).</summary>
+    internal class DelayLineSymbol(DelayLine line, NumType type) : Symbol(type)
+    {
+        public DelayLine Line { get; } = line;
+
+        /// <summary>The buffer length minus one, loaded once per Process call.</summary>
+        public DelayMaskSymbol Mask { get; } = new();
+
+        public int BufferSize(double sampleRate) => DelaySizing.BufferSize(Line.MaxSeconds, Line.MaxSamples, sampleRate);
+    }
+
+    internal class DelayMaskSymbol() : Symbol(NumType.I32);
+
+    /// <summary>The slot every delay line writes this sample (masked per line). Advances by one per sample.</summary>
+    internal class WriteIndexSymbol() : Symbol(NumType.I32);
+
+    /// <summary>The sizing rule every backend follows, so a buffer is never too short for its taps.</summary>
+    internal static class DelaySizing
+    {
+        /// <summary>The write index wraps here. Buffer lengths are powers of two up to this, so masking a
+        /// wrapped index still gives the right slot.</summary>
+        public const int WriteIndexWrapMask = (1 << 30) - 1;
+
+        /// <summary>
+        /// The smallest power of two at least two more than the longest delay. A tap of n samples needs n + 1
+        /// slots, and one more covers a clamp limit computed in float rounding up past the double value here.
+        /// </summary>
+        public static int BufferSize(double maxSeconds, double maxSamples, double sampleRate)
+        {
+            double maxLength = Math.Floor((maxSeconds * sampleRate) + maxSamples);
+
+            if (!(maxLength >= 0.0 && maxLength <= WriteIndexWrapMask / 2))
+                throw new ArgumentOutOfRangeException(nameof(sampleRate), $"A delay of {maxLength} samples is too long.");
+
+            int size = 1;
+
+            while (size < (int)maxLength + 2)
+                size *= 2;
+
+            return size;
+        }
+    }
 
     internal abstract class LExpr(NumType type)
     {
@@ -95,9 +141,22 @@ namespace SymDsp
         public LExpr Operand { get; } = operand;
     }
 
-    internal record Assign(TempSymbol Target, LExpr Value);
+    /// <summary>One element of a delay line's buffer.</summary>
+    internal class LBufferLoad(DelayLineSymbol line, LExpr index) : LExpr(line.Type)
+    {
+        public DelayLineSymbol Line { get; } = line;
+        public LExpr Index { get; } = index;
+    }
 
-    internal record Commit(StateSymbol State, LExpr Value);
+    internal abstract record Statement;
+
+    internal record Assign(TempSymbol Target, LExpr Value) : Statement;
+
+    /// <summary>Writes this sample's value into a delay line, before any tap that might read it.</summary>
+    internal record BufferStore(DelayLineSymbol Line, LExpr Index, LExpr Value) : Statement;
+
+    /// <summary>Sets a value that persists to the next sample: a state, or the delay write index.</summary>
+    internal record Commit(Symbol Target, LExpr Value);
 
     internal record LoweredProgram(
         DspPrecision Precision,
@@ -107,8 +166,10 @@ namespace SymDsp
         SampleRateSymbol SampleRate,
         IReadOnlyList<ParamSymbol> Parameters,
         IReadOnlyList<StateSymbol> States,
+        IReadOnlyList<DelayLineSymbol> DelayLines,
+        WriteIndexSymbol WriteIndex,     // used only when there are delay lines
         IReadOnlyList<Assign> Block,     // once per Process call, before the sample loop
-        IReadOnlyList<Assign> Sample,    // per sample, in dependency order
+        IReadOnlyList<Statement> Sample, // per sample, in dependency order
         LExpr Output,                    // per sample, after Sample and before Commit
         IReadOnlyList<Commit> Commits);  // per sample, last; reads only values computed before it
 }

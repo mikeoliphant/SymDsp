@@ -10,8 +10,10 @@ namespace SymDsp
     ///    separately. This is purely structural (no algebra), so results don't change.
     /// 2. Hoisting and shared values: block-rate math used by per-sample code moves into Block. A value with
     ///    more than one use becomes a temporary, so it's computed once.
-    /// 3. Commit: every next state value is computed before any state is assigned.
-    /// 4. Naming: every symbol gets one collision-free identifier (see Namer).
+    /// 3. Delays: each tap becomes a buffer load at a masked index, and each line gets one store per sample,
+    ///    placed before any tap of length 0 that reads it. The write index advances after every commit.
+    /// 4. Commit: every next state value is computed before any state is assigned.
+    /// 5. Naming: every symbol gets one collision-free identifier (see Namer).
     /// </summary>
     internal static class DspLowering
     {
@@ -34,8 +36,10 @@ namespace SymDsp
             var sampleRate = new SampleRateSymbol(blockType);
             var parameters = graph.Parameters.Select((p, i) => new ParamSymbol(p, i, blockType)).ToList();
             var states = graph.States.Select(s => new StateSymbol(s, sampleType)).ToList();
+            var delayLines = graph.DelayLines.Select(l => new DelayLineSymbol(l, sampleType)).ToList();
+            var writeIndex = new WriteIndexSymbol();
 
-            var typer = new Typer(blockType, sampleType, input, sampleRate, parameters, states);
+            var typer = new Typer(blockType, sampleType, input, sampleRate, parameters, states, delayLines, writeIndex);
 
             LExpr typedOutput = typer.Coerce(output, sampleType);
 
@@ -44,11 +48,25 @@ namespace SymDsp
                 .Select(s => (State: s, Value: typer.Coerce(s.Decl.Next!, sampleType)))
                 .ToList();
 
-            var hoister = new Hoister([typedOutput, .. typedNexts.Select(n => n.Value)]);
+            var typedWrites = delayLines.ToDictionary(
+                l => l,
+                l => (Index: typer.StoreIndex(l), Value: typer.Coerce(l.Line.Source!, sampleType)));
+
+            var hoister = new Hoister(
+                [
+                    typedOutput,
+                    .. typedNexts.Select(n => n.Value),
+                    .. typedWrites.Values.SelectMany(w => new[] { w.Index, w.Value }),
+                ],
+                typedWrites);
 
             LExpr loweredOutput = hoister.Rewrite(typedOutput);
 
             var nexts = typedNexts.Select(n => (n.State, Value: hoister.Rewrite(n.Value))).ToList();
+
+            // Lines that no tap of length 0 has stored yet (feedback lines, mostly) are stored here.
+            foreach (var line in delayLines)
+                hoister.EnsureStored(line);
 
             // Generators assign states one after another, so a next value that could read a state goes into
             // a temporary first. These temporaries come after every other per-sample assignment.
@@ -70,6 +88,17 @@ namespace SymDsp
                 commits.Add(new Commit(state, new LRef(temp)));
             }
 
+            // Last, so every load and store this sample used the same write index.
+            if (delayLines.Count > 0)
+            {
+                var advanced = new LBinary(
+                    BinaryOp.BitAnd,
+                    new LBinary(BinaryOp.Add, new LRef(writeIndex), new LConst(1, NumType.I32)),
+                    new LConst(DelaySizing.WriteIndexWrapMask, NumType.I32));
+
+                commits.Add(new Commit(writeIndex, advanced));
+            }
+
             var program = new LoweredProgram(
                 precision,
                 blockType,
@@ -78,6 +107,8 @@ namespace SymDsp
                 sampleRate,
                 parameters,
                 states,
+                delayLines,
+                writeIndex,
                 hoister.Block,
                 hoister.Sample,
                 loweredOutput,
@@ -95,7 +126,9 @@ namespace SymDsp
             InputSymbol input,
             SampleRateSymbol sampleRate,
             IReadOnlyList<ParamSymbol> parameters,
-            IReadOnlyList<StateSymbol> states)
+            IReadOnlyList<StateSymbol> states,
+            IReadOnlyList<DelayLineSymbol> delayLines,
+            WriteIndexSymbol writeIndex)
         {
             private readonly Dictionary<DspNode, bool> _isSampleRate = new(ReferenceEqualityComparer.Instance);
             private readonly Dictionary<DspNode, LExpr> _typed = new(ReferenceEqualityComparer.Instance);
@@ -103,6 +136,14 @@ namespace SymDsp
 
             private readonly Dictionary<ParamDecl, ParamSymbol> _params = parameters.ToDictionary(p => p.Decl);
             private readonly Dictionary<StateDecl, StateSymbol> _states = states.ToDictionary(s => s.Decl);
+            private readonly Dictionary<DelayLine, DelayLineSymbol> _delayLines = delayLines.ToDictionary(l => l.Line);
+
+            // Every SampleRateNode types to the sample rate symbol, so tap limits can use this one.
+            private readonly SampleRateNode _sampleRateNode = new();
+
+            /// <summary>The slot the line writes this sample: writeIndex &amp; mask.</summary>
+            public LExpr StoreIndex(DelayLineSymbol line) =>
+                Merge(new LBinary(BinaryOp.BitAnd, Merge(new LRef(writeIndex)), Merge(new LRef(line.Mask))));
 
             /// <summary>The node as an expression of the given type. Constants take the type directly.</summary>
             public LExpr Coerce(DspNode node, NumType type)
@@ -152,7 +193,7 @@ namespace SymDsp
 
                 bool result = node switch
                 {
-                    InputNode or StateReadNode => true,
+                    InputNode or StateReadNode or DelayReadNode => true,
                     ConstNode or ParamNode or SampleRateNode => false,
                     UnaryNode u => IsSampleRate(u.Operand),
                     BinaryNode b => IsSampleRate(b.Left) | IsSampleRate(b.Right),
@@ -182,6 +223,7 @@ namespace SymDsp
                     BinaryNode b => new LBinary(b.Op, Coerce(b.Left, NumericType(b)), Coerce(b.Right, NumericType(b))),
                     IntrinsicNode i => new LIntrinsic(i.Fn, i.Args.Select(a => Coerce(a, NumericType(i))).ToList(), NumericType(i)),
                     SelectNode s => Select(s),
+                    DelayReadNode d => DelayRead(d),
                     _ => throw new NotSupportedException($"Unknown node {node.GetType().Name}."),
                 };
 
@@ -200,6 +242,52 @@ namespace SymDsp
                     Coerce(s.IfTrue, resultType),
                     Coerce(s.IfFalse, resultType));
             }
+
+            /// <summary>buffer[(writeIndex - length) &amp; mask], or the store's own slot for length 0.</summary>
+            private LExpr DelayRead(DelayReadNode d)
+            {
+                var line = _delayLines[d.Line];
+                LExpr length = DelayLength(d);
+
+                LExpr index = length is LConst { Value: 0.0 }
+                    ? StoreIndex(line)
+                    : Merge(new LBinary(
+                        BinaryOp.BitAnd,
+                        Merge(new LBinary(BinaryOp.Sub, Merge(new LRef(writeIndex)), length)),
+                        Merge(new LRef(line.Mask))));
+
+                return new LBufferLoad(line, index);
+            }
+
+            /// <summary>The tap's length in whole samples, clamped to [MinSamples, the tap's maximum].</summary>
+            private LExpr DelayLength(DelayReadNode d)
+            {
+                // A constant is within the line's maximum by construction.
+                if (d.Length is ConstNode c)
+                    return Merge(new LConst(Math.Max(d.MinSamples, Math.Floor(c.Value)), NumType.I32));
+
+                DspNode limit = (d.MaxSeconds, d.MaxSamples) switch
+                {
+                    (0.0, var samples) => new ConstNode(samples),
+                    (var seconds, 0.0) => new BinaryNode(BinaryOp.Mul, new ConstNode(seconds), _sampleRateNode),
+                    (var seconds, var samples) => new BinaryNode(
+                        BinaryOp.Add,
+                        new BinaryNode(BinaryOp.Mul, new ConstNode(seconds), _sampleRateNode),
+                        new ConstNode(samples)),
+                };
+
+                // Max(min, Min(length, limit)) also sends NaN to the minimum in C++: std::min and std::max
+                // return their first argument when the comparison is false.
+                DspNode clamped = new BinaryNode(
+                    BinaryOp.Max,
+                    new ConstNode(d.MinSamples),
+                    new BinaryNode(BinaryOp.Min, d.Length, limit));
+
+                LExpr real = Coerce(clamped, NumericType(clamped));
+
+                // Truncation, which is the floor here, since the value is at least MinSamples.
+                return Merge(new LConvert(real, NumType.I32));
+            }
         }
 
         /// <summary>Decides which expressions become temporaries, and in which section they're computed.</summary>
@@ -210,15 +298,38 @@ namespace SymDsp
             private readonly Dictionary<LExpr, bool> _isSampleRate = new(ReferenceEqualityComparer.Instance);
             private readonly Dictionary<LExpr, LExpr> _rewritten = new(ReferenceEqualityComparer.Instance);
 
-            public Hoister(IEnumerable<LExpr> roots)
+            private readonly IReadOnlyDictionary<DelayLineSymbol, (LExpr Index, LExpr Value)> _writes;
+            private readonly HashSet<DelayLineSymbol> _storeStarted = new();
+
+            public Hoister(IEnumerable<LExpr> roots, IReadOnlyDictionary<DelayLineSymbol, (LExpr Index, LExpr Value)> writes)
             {
+                _writes = writes;
+
                 // Roots (the output and next state values) are used by the per-sample code.
                 foreach (var root in roots)
                     CountUse(root, perSampleUser: true);
             }
 
             public List<Assign> Block { get; } = new();
-            public List<Assign> Sample { get; } = new();
+            public List<Statement> Sample { get; } = new();
+
+            /// <summary>
+            /// Emits the line's store, unless it has been emitted or is being emitted. The second case is a
+            /// feedback loop's own tap, inside the value it writes; that tap reads at least 1 sample back, so
+            /// it never reads the slot being written.
+            /// </summary>
+            public void EnsureStored(DelayLineSymbol line)
+            {
+                if (!_storeStarted.Add(line))
+                    return;
+
+                var (index, value) = _writes[line];
+
+                LExpr loweredValue = Rewrite(value);
+                LExpr loweredIndex = Rewrite(index);
+
+                Sample.Add(new BufferStore(line, loweredIndex, loweredValue));
+            }
 
             private void CountUse(LExpr expr, bool perSampleUser)
             {
@@ -245,7 +356,8 @@ namespace SymDsp
                 bool result = expr switch
                 {
                     LConst => false,
-                    LRef r => r.Symbol is InputSymbol or StateSymbol,
+                    LRef r => r.Symbol is InputSymbol or StateSymbol or WriteIndexSymbol,
+                    LBufferLoad => true,
                     _ => Children(expr).Aggregate(false, (any, c) => IsSampleRate(c) | any),
                 };
 
@@ -260,6 +372,11 @@ namespace SymDsp
                 if (expr is LConst or LRef)
                     return expr;
 
+                // A tap of length 0 reads this sample's value, so the store goes first. Storing can rewrite
+                // this very load (a feedback tap), which is why it comes before the lookup.
+                if (expr is LBufferLoad load)
+                    EnsureStored(load.Line);
+
                 if (_rewritten.TryGetValue(expr, out var existing))
                     return existing;
 
@@ -271,8 +388,14 @@ namespace SymDsp
                     LIntrinsic i => new LIntrinsic(i.Fn, i.Args.Select(Rewrite).ToList(), i.Type),
                     LSelect s => new LSelect(Rewrite(s.Condition), Rewrite(s.IfTrue), Rewrite(s.IfFalse)),
                     LConvert c => new LConvert(Rewrite(c.Operand), c.Type),
+                    LBufferLoad l => new LBufferLoad(l.Line, Rewrite(l.Index)),
                     _ => throw new NotSupportedException($"Unknown expression {expr.GetType().Name}."),
                 };
+
+                // Rewriting the children can store a delay line whose value is this very expression (a
+                // feedback loop's output contains its own tap). That store rewrote it already, so use it.
+                if (_rewritten.TryGetValue(expr, out existing))
+                    return existing;
 
                 bool sampleRate = IsSampleRate(expr);
                 bool shared = _uses.GetValueOrDefault(expr) > 1;
@@ -286,7 +409,12 @@ namespace SymDsp
                 if (makeTemp)
                 {
                     var temp = new TempSymbol(expr.Type);
-                    (sampleRate ? Sample : Block).Add(new Assign(temp, rebuilt));
+                    var assign = new Assign(temp, rebuilt);
+
+                    if (sampleRate)
+                        Sample.Add(assign);
+                    else
+                        Block.Add(assign);
 
                     result = new LRef(temp);
                 }
@@ -303,6 +431,7 @@ namespace SymDsp
                 LIntrinsic i => i.Args,
                 LSelect s => [s.Condition, s.IfTrue, s.IfFalse],
                 LConvert c => [c.Operand],
+                LBufferLoad l => [l.Index],
                 _ => [],
             };
         }

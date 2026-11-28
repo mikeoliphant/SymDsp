@@ -40,6 +40,107 @@
 
             return next;
         }
+
+        /// <summary>
+        /// The signal delayed by a number of samples, which can be any signal: a constant, parameter math, or
+        /// modulated per sample. 0 is the current sample, and fractional lengths are truncated (StdLib's
+        /// LinearDelay interpolates). The length is clamped to [0, maxSeconds × sample rate]. maxSeconds can be
+        /// left out when the length is a constant. All delays of the same signal share one buffer.
+        /// </summary>
+        public Signal Delay(Signal samples, double? maxSeconds = null) =>
+            DspGraph.Current.DelayLineFor(Node).Read(samples, minSamples: 0, maxSeconds);
+
+        /// <summary>
+        /// The signal delayed by a time in seconds. maxSeconds can be left out when the time is a constant,
+        /// and a constant time longer than maxSeconds is an error.
+        /// </summary>
+        public Signal DelaySeconds(Signal seconds, double? maxSeconds = null)
+        {
+            if (seconds.Node is ConstNode c)
+            {
+                if (maxSeconds is double max && c.Value > max)
+                {
+                    throw new ArgumentException(
+                        $"The delay of {c.Value} s is longer than maxSeconds ({max} s).", nameof(seconds));
+                }
+
+                maxSeconds ??= c.Value;
+            }
+
+            return Delay(seconds * DspGraph.SampleRate, maxSeconds);
+        }
+
+        /// <summary>
+        /// Feedback through a delay line, as in an echo or comb filter. loopBody gets the input and the loop's
+        /// output from `samples` ago (at least 1 sample), and returns the loop's output, which is written to
+        /// the line. maxSeconds can be left out when the length is a constant.
+        /// </summary>
+        public Signal DelayFeedback(Signal samples, Func<Signal, Signal, Signal> loopBody, double? maxSeconds = null)
+        {
+            var graph = DspGraph.Current;
+            var line = graph.CreateDelayLine("fbdl");
+
+            Signal delayed = line.Read(samples, minSamples: 1, maxSeconds);
+            Signal next = loopBody(this, delayed);
+
+            line.Source = next.Node;
+
+            // Delays of the loop's output can read the same buffer.
+            graph.ShareDelayLine(next.Node, line);
+
+            return next;
+        }
+    }
+
+    /// <summary>
+    /// A ring buffer holding the recent values of one signal. Every tap of that signal reads the same line,
+    /// and it's sized at Prepare for the longest tap.
+    /// </summary>
+    internal class DelayLine(string hint, int index)
+    {
+        /// <summary>Short name used for generated identifiers, for example "dl" or "fbdl".</summary>
+        public string Hint { get; } = hint;
+
+        /// <summary>Position in the graph's delay line list.</summary>
+        public int Index { get; } = index;
+
+        /// <summary>The value written each sample. Set when the line is created, or when a feedback loop
+        /// has been built.</summary>
+        public DspNode? Source { get; set; }
+
+        /// <summary>The largest maximum of any tap: the buffer holds MaxSeconds × sample rate + MaxSamples.</summary>
+        public double MaxSeconds { get; private set; }
+
+        public double MaxSamples { get; private set; }
+
+        public Signal Read(Signal samples, int minSamples, double? maxSeconds)
+        {
+            if (maxSeconds is double max && !(max >= 0.0 && double.IsFinite(max)))
+                throw new ArgumentOutOfRangeException(nameof(maxSeconds), "maxSeconds must be zero or more.");
+
+            double tapSeconds;
+            double tapSamples;
+
+            if (samples.Node is ConstNode c)
+            {
+                if (!double.IsFinite(c.Value))
+                    throw new ArgumentOutOfRangeException(nameof(samples), "A delay length must be finite.");
+
+                tapSeconds = maxSeconds ?? 0.0;
+                tapSamples = Math.Max(minSamples, Math.Floor(c.Value));
+            }
+            else
+            {
+                tapSeconds = maxSeconds ?? throw new ArgumentException(
+                    "A delay length that isn't a constant needs maxSeconds.", nameof(maxSeconds));
+                tapSamples = 0.0;
+            }
+
+            MaxSeconds = Math.Max(MaxSeconds, tapSeconds);
+            MaxSamples = Math.Max(MaxSamples, tapSamples);
+
+            return new Signal(new DelayReadNode(this, samples.Node, minSamples, tapSeconds, tapSamples));
+        }
     }
 
     /// <summary>A value kept from one sample to the next. Reads see the previous sample's value.</summary>
@@ -97,6 +198,8 @@
         private readonly List<StateDecl> _states = new();
         private readonly List<ParamDecl> _params = new();
         private readonly Dictionary<string, ParamDecl> _paramsByName = new();
+        private readonly List<DelayLine> _delayLines = new();
+        private readonly Dictionary<DspNode, DelayLine> _delayLinesBySource = new(ReferenceEqualityComparer.Instance);
 
         private static readonly AsyncLocal<DspGraph?> _current = new();
 
@@ -154,5 +257,32 @@
 
             return state;
         }
+
+        internal IReadOnlyList<DelayLine> DelayLines => _delayLines;
+
+        /// <summary>The line holding this signal's recent values, created on its first delay.</summary>
+        internal DelayLine DelayLineFor(DspNode source)
+        {
+            if (_delayLinesBySource.TryGetValue(source, out var line))
+                return line;
+
+            line = CreateDelayLine("dl");
+            line.Source = source;
+
+            _delayLinesBySource[source] = line;
+
+            return line;
+        }
+
+        internal DelayLine CreateDelayLine(string hint)
+        {
+            var line = new DelayLine(hint, _delayLines.Count);
+            _delayLines.Add(line);
+
+            return line;
+        }
+
+        /// <summary>Lets later delays of the signal read an existing line, unless the signal already has one.</summary>
+        internal void ShareDelayLine(DspNode source, DelayLine line) => _delayLinesBySource.TryAdd(source, line);
     }
 }

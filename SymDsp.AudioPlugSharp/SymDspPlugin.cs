@@ -9,9 +9,10 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
     private readonly DspGraph graph;
     private readonly JitDspInstance jit;
     private FloatAudioIOPort monoInput = null!;
-    private FloatAudioIOPort monoOutput = null!;
+    private FloatAudioIOPort stereoOutput = null!;
     private float[] inScratch = Array.Empty<float>();
     private float[] outScratch = Array.Empty<float>();
+    private (string Name, AudioPluginParameter Parameter)[] parameters = [];
 
     protected SymDspPlugin()
     {
@@ -33,12 +34,19 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
         jit = DspCompiler.CompileJit(graph);
     }
 
+    /// <summary>
+    /// The longest stretch processed with one set of parameter values while a parameter ramps (host automation,
+    /// or a smoothed edit from the editor). Each stretch recomputes the effect's block-rate math, so shorter is
+    /// smoother and costs more. 32 samples is 0.67 ms at 48 kHz.
+    /// </summary>
+    public int RampSubBlockSize { get; set; } = 32;
+
     public override void Initialize()
     {
         base.Initialize();
 
         InputPorts = new[] { monoInput = new FloatAudioIOPort("Mono Input", EAudioChannelConfiguration.Mono) };
-        OutputPorts = new[] { monoOutput = new FloatAudioIOPort("Mono Output", EAudioChannelConfiguration.Mono) };
+        OutputPorts = new[] { stereoOutput = new FloatAudioIOPort("Stereo Output", EAudioChannelConfiguration.Stereo) };
 
         // Auto-register every Param(...) declared in DspEffect.Build()
         foreach (var p in graph.Parameters)
@@ -52,6 +60,8 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
                 DefaultValue = p.DefaultValue
             });
         }
+
+        parameters = graph.Parameters.Select(p => (p.Name, GetParameter(p.Name))).ToArray();
 
         jit.Prepare(Host.SampleRate);
 
@@ -75,25 +85,83 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
     }
 
 
+    /// <summary>
+    /// Processes the block in segments that end at the host's parameter change points, so changes land on their
+    /// sample. While a parameter ramps toward a change point, each segment is split further into sub-blocks of
+    /// RampSubBlockSize samples, each processed with the ramp's value at its middle. With nothing changing, the
+    /// block is one segment and one Process call.
+    /// </summary>
     public override void Process()
     {
         base.Process();
-        Host.ProcessAllEvents(); // Updates parameter values from DAW automation/UI
-
-        // Sync current DAW parameter values into JitDspInstance
-        foreach (var p in graph.Parameters)
-        {
-            jit.SetParameter(p.Name, GetParameter(p.Name).ProcessValue);
-        }
 
         ReadOnlySpan<float> inSamples = monoInput.GetAudioBuffer(0);
-        Span<float> outSamples = monoOutput.GetAudioBuffer(0);
-        int len = inSamples.Length;
+        Span<float> left = stereoOutput.GetAudioBuffer(0);
+        Span<float> right = stereoOutput.GetAudioBuffer(1);
+        int length = inSamples.Length;
 
-        inSamples.CopyTo(inScratch);
+        int currentSample = 0;
 
-        jit.Process(inScratch, outScratch, len);
+        // At least once, so a block's events are dispatched even when it has no samples.
+        do
+        {
+            int nextSample = Host.ProcessEvents();
 
-        outScratch.AsSpan(0, len).CopyTo(outSamples);
+            // A host that can't say where the next change is gets the rest of the block in one segment.
+            if (nextSample <= currentSample || nextSample > length)
+                nextSample = length;
+
+            int maxCount = AnyParameterRamping() ? Math.Max(1, RampSubBlockSize) : nextSample - currentSample;
+
+            for (int start = currentSample; start < nextSample; start += maxCount)
+            {
+                int count = Math.Min(maxCount, nextSample - start);
+
+                SetParameters(start + (count / 2));
+
+                ProcessRange(inSamples, left, right, start, count);
+            }
+
+            currentSample = nextSample;
+        }
+        while (currentSample < length);
+    }
+
+    // A loop, not LINQ: this runs on the audio thread, which shouldn't allocate.
+    private bool AnyParameterRamping()
+    {
+        foreach (var (_, parameter) in parameters)
+        {
+            if (parameter.NeedInterpolationUpdate)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Sets every parameter to its value at a sample of the current block.</summary>
+    private void SetParameters(int sampleOffset)
+    {
+        foreach (var (name, parameter) in parameters)
+        {
+            double value = parameter.NeedInterpolationUpdate
+                ? parameter.GetInterpolatedProcessValue(sampleOffset)
+                : parameter.ProcessValue;
+
+            jit.SetParameter(name, value);
+        }
+    }
+
+    private void ProcessRange(ReadOnlySpan<float> input, Span<float> left, Span<float> right, int start, int count)
+    {
+        input.Slice(start, count).CopyTo(inScratch);
+
+        jit.Process(inScratch, outScratch, count);
+
+        var output = outScratch.AsSpan(0, count);
+
+        // Effects are mono for now: the output goes to both channels.
+        output.CopyTo(left.Slice(start, count));
+        output.CopyTo(right.Slice(start, count));
     }
 }

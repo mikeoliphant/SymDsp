@@ -16,6 +16,7 @@ public class EffectCase
         string name,
         IReadOnlyList<(string Name, double Value)> parameters,
         IReadOnlyList<TestSignal> signals,
+        double floatTolerance,
         Func<DspPrecision, JitDspInstance> compileJit,
         Func<string, DspPrecision, string> compileCpp,
         Func<IReadOnlyList<string>> parameterOrder)
@@ -23,6 +24,7 @@ public class EffectCase
         Name = name;
         Parameters = parameters;
         Signals = signals;
+        FloatTolerance = floatTolerance;
 
         _compileJit = compileJit;
         _compileCpp = compileCpp;
@@ -35,6 +37,9 @@ public class EffectCase
     public IReadOnlyList<(string Name, double Value)> Parameters { get; }
 
     public IReadOnlyList<TestSignal> Signals { get; }
+
+    /// <summary>How far float output may be from the double golden.</summary>
+    public double FloatTolerance { get; }
 
     public JitDspInstance CompileJit(DspPrecision precision = DspPrecision.Double) => _compileJit(precision);
 
@@ -49,13 +54,15 @@ public class EffectCase
     public static EffectCase Create<TEffect>(
         string name,
         (string Name, double Value)[]? parameters = null,
-        IReadOnlyList<TestSignal>? signals = null)
+        IReadOnlyList<TestSignal>? signals = null,
+        double floatTolerance = 1e-4)
         where TEffect : DspEffect, new()
     {
         return new EffectCase(
             name,
             parameters ?? [],
             signals ?? [TestSignals.Impulse, TestSignals.Step, TestSignals.Noise],
+            floatTolerance,
             precision => DspCompiler.CompileJit<TEffect>(precision),
             (className, precision) => DspCompiler.CompileCpp<TEffect>(className, precision),
             () => DspCompiler.Build<TEffect>().Parameters.Select(p => p.Name).ToList());
@@ -83,6 +90,15 @@ public static class EffectCases
 
         EffectCase.Create<MultibandNoiseGate>("MultibandNoiseGate", [("threshold", -30.0)], TestSignals.All),
         EffectCase.Create<ModulatedSaturatingFilter>("ModulatedSaturatingFilter", [("lfoRate", 5.0)]),
+
+        // A float LFO phase drifts from double, which moves the delay time a little, and white noise turns
+        // that into an output difference of about 5e-4 (-67 dB).
+        EffectCase.Create<Chorus>("Chorus", [("rate", 3.0)], floatTolerance: 1e-3),
+        EffectCase.Create<AnalogDelay>("AnalogDelay", [("timeMS", 5.0), ("feedback", 0.7)]),
+
+        EffectCase.Create<DelayTapsEffect>("DelayTaps"),
+        EffectCase.Create<EchoEffect>("Echo", [("time", 0.002), ("feedback", 0.6)]),
+        EffectCase.Create<ModulatedDelayEffect>("ModulatedDelay"),
     ];
 
     public static EffectCase Get(string name) => All.Single(c => c.Name == name);

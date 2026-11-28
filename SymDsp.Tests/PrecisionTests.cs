@@ -8,7 +8,6 @@ public class PrecisionTests
 {
     private const int BlockSize = 64;
 
-    private const double GoldenTolerance = 1e-4;
     private const double CrossBackendTolerance = 1e-5;
 
     public static IEnumerable<object[]> Data() =>
@@ -28,7 +27,7 @@ public class PrecisionTests
 
         var jit = DspBackend.Jit.Run(effectCase, signal.Samples, BlockSize, precision);
 
-        SignalAssert.Close(golden, jit, GoldenTolerance, $"{caseName}/{precision}: jit vs double golden");
+        SignalAssert.Close(golden, jit, effectCase.FloatTolerance, $"{caseName}/{precision}: jit vs double golden");
 
         if (CppToolchain.Instance is null)
             return;

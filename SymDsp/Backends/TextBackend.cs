@@ -44,7 +44,10 @@ namespace SymDsp
         protected override void EmitAssign(Assign assign) =>
             Line(LocalDeclaration(assign.Target.Type, assign.Target.Name, Expr(assign.Value)));
 
-        protected override void EmitCommit(Commit commit) => Line($"{commit.State.Name} = {Expr(commit.Value)};");
+        protected override void EmitStore(BufferStore store) =>
+            Line($"{store.Line.Name}[{Expr(store.Index)}] = {Expr(store.Value)};");
+
+        protected override void EmitCommit(Commit commit) => Line($"{commit.Target.Name} = {Expr(commit.Value)};");
 
         /// <summary>
         /// A literal of the given type, the same on every machine. The current culture must not be used:
@@ -52,6 +55,9 @@ namespace SymDsp
         /// </summary>
         protected string Literal(double value, NumType type)
         {
+            if (type == NumType.I32)
+                return ((int)value).ToString(CultureInfo.InvariantCulture);
+
             if (double.IsNaN(value))
                 return NaNLiteral(type);
 
@@ -88,6 +94,7 @@ namespace SymDsp
                 BinaryOp.Le => $"({left} <= {right})",
                 BinaryOp.Gt => $"({left} > {right})",
                 BinaryOp.Ge => $"({left} >= {right})",
+                BinaryOp.BitAnd => $"({left} & {right})",
                 BinaryOp.Min or BinaryOp.Max => $"{backend.MinMaxFunction(op, operandType)}({left}, {right})",
                 _ => throw new NotSupportedException($"Unknown operator {op}."),
             };
@@ -100,6 +107,8 @@ namespace SymDsp
 
             protected override string Convert(string operand, NumType from, NumType to) =>
                 backend.ConvertExpr(operand, from, to);
+
+            protected override string Load(DelayLineSymbol line, string index) => $"{line.Name}[{index}]";
         }
     }
 }

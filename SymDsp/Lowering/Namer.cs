@@ -14,6 +14,7 @@ namespace SymDsp
         [
             "in", "out", "i", "numSamples", "index", "value", "newSampleRate", "state", "storage",
             "Process", "Prepare", "SetParameter", "NumParameters", "State",
+            "buffers", "delays", "Delays", "DelayBufferSize",
         ];
 
         private static readonly string[] Keywords =
@@ -64,9 +65,18 @@ namespace SymDsp
             foreach (var s in program.States)
                 s.Name = Take($"{s.Decl.Hint}_{s.Decl.Index}");
 
+            foreach (var line in program.DelayLines)
+            {
+                line.Name = Take($"{line.Line.Hint}_{line.Line.Index}");
+                line.Mask.Name = Take($"{line.Name}_mask");
+            }
+
+            if (program.DelayLines.Count > 0)
+                program.WriteIndex.Name = Take("writeIndex");
+
             int tempIndex = 0;
 
-            foreach (var a in program.Block.Concat(program.Sample))
+            foreach (var a in program.Block.Concat(program.Sample.OfType<Assign>()))
                 a.Target.Name = Take($"t{tempIndex++}");
         }
 

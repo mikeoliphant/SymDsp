@@ -30,6 +30,7 @@ namespace SymDsp
                 (LIntrinsic a, LIntrinsic b) => a.Fn == b.Fn && a.Args.Count == b.Args.Count && a.Args.Zip(b.Args).All(p => Same(p.First, p.Second)),
                 (LSelect a, LSelect b) => Same(a.Condition, b.Condition) && Same(a.IfTrue, b.IfTrue) && Same(a.IfFalse, b.IfFalse),
                 (LConvert a, LConvert b) => Same(a.Operand, b.Operand),
+                (LBufferLoad a, LBufferLoad b) => ReferenceEquals(a.Line, b.Line) && Same(a.Index, b.Index),
                 _ => false,
             };
         }
@@ -74,6 +75,10 @@ namespace SymDsp
                     break;
                 case LConvert c:
                     hash.Add(Id(c.Operand));
+                    break;
+                case LBufferLoad l:
+                    hash.Add(Id(l.Line));
+                    hash.Add(Id(l.Index));
                     break;
             }
 

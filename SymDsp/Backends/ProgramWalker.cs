@@ -17,8 +17,20 @@ namespace SymDsp
 
             BeginSampleLoop(program);
 
-            foreach (var assign in program.Sample)
-                EmitAssign(assign);
+            foreach (var statement in program.Sample)
+            {
+                switch (statement)
+                {
+                    case Assign assign:
+                        EmitAssign(assign);
+                        break;
+                    case BufferStore store:
+                        EmitStore(store);
+                        break;
+                    default:
+                        throw new NotSupportedException($"Unknown statement {statement.GetType().Name}.");
+                }
+            }
 
             EmitOutput(program.Output);
 
@@ -31,6 +43,7 @@ namespace SymDsp
 
         protected abstract void BeginProcess(LoweredProgram program);
         protected abstract void EmitAssign(Assign assign);
+        protected abstract void EmitStore(BufferStore store);
         protected abstract void BeginSampleLoop(LoweredProgram program);
         protected abstract void EmitOutput(LExpr output);
         protected abstract void EmitCommit(Commit commit);
@@ -50,6 +63,7 @@ namespace SymDsp
             LIntrinsic i => Intrinsic(i.Fn, i.Args.Select(Translate).ToArray(), i.Type),
             LSelect s => Select(Translate(s.Condition), Translate(s.IfTrue), Translate(s.IfFalse), s.Type),
             LConvert c => Convert(Translate(c.Operand), c.Operand.Type, c.Type),
+            LBufferLoad l => Load(l.Line, Translate(l.Index)),
             _ => throw new NotSupportedException($"Unknown expression {expr.GetType().Name}."),
         };
 
@@ -63,5 +77,6 @@ namespace SymDsp
         protected abstract T Intrinsic(MathFn fn, T[] args, NumType type);
         protected abstract T Select(T condition, T ifTrue, T ifFalse, NumType type);
         protected abstract T Convert(T operand, NumType from, NumType to);
+        protected abstract T Load(DelayLineSymbol line, T index);
     }
 }

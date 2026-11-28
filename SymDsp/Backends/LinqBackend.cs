@@ -7,21 +7,37 @@ namespace SymDsp
 
     public class JitDspInstance
     {
-        private readonly Action<float[], float[], int, double[]> _processDelegate;
+        private readonly Action<float[], float[], int, double[], Array[]> _processDelegate;
         private readonly Dictionary<string, int> _paramSlots;
         private readonly double[] _storage;
+        private readonly IReadOnlyList<DelayLineSymbol> _delayLines;
+        private readonly Type _bufferElementType;
+        private readonly Array[] _buffers;
 
         internal JitDspInstance(
-            Action<float[], float[], int, double[]> processDelegate,
+            Action<float[], float[], int, double[], Array[]> processDelegate,
             Dictionary<string, int> paramSlots,
-            double[] initialStorage)
+            double[] initialStorage,
+            IReadOnlyList<DelayLineSymbol> delayLines,
+            Type bufferElementType)
         {
             _processDelegate = processDelegate;
             _paramSlots = paramSlots;
             _storage = initialStorage;
+            _delayLines = delayLines;
+            _bufferElementType = bufferElementType;
+            _buffers = new Array[delayLines.Count];
+
+            Prepare(initialStorage[LinqBackend.SampleRateSlot]);
         }
 
-        public void Prepare(double sampleRate) => _storage[LinqBackend.SampleRateSlot] = sampleRate;
+        public void Prepare(double sampleRate)
+        {
+            _storage[LinqBackend.SampleRateSlot] = sampleRate;
+
+            for (int i = 0; i < _delayLines.Count; i++)
+                _buffers[i] = Array.CreateInstance(_bufferElementType, _delayLines[i].BufferSize(sampleRate));
+        }
 
         public void SetParameter(string name, double value)
         {
@@ -30,17 +46,18 @@ namespace SymDsp
         }
 
         public void Process(float[] input, float[] output, int numSamples) =>
-            _processDelegate(input, output, numSamples, _storage);
+            _processDelegate(input, output, numSamples, _storage, _buffers);
 
         public void Process(float[] input, float[] output) =>
-            _processDelegate(input, output, input.Length, _storage);
+            _processDelegate(input, output, input.Length, _storage, _buffers);
     }
 
     /// <summary>
     /// Compiles a lowered program to a delegate with System.Linq.Expressions. Everything that persists
     /// between calls (sample rate, parameters, state) lives in one double[]: slot 0 is the sample rate, then
     /// the parameters, then the states. It's loaded into typed locals at the start of Process and the state
-    /// is stored back at the end. Float values round-trip through double exactly.
+    /// is stored back at the end. Float values round-trip through double exactly, and so does the delay write
+    /// index. Delay buffers are arrays of the sample type, one per line, passed in separately.
     /// </summary>
     internal class LinqBackend : ProgramWalker
     {
@@ -54,6 +71,7 @@ namespace SymDsp
         private readonly LinqParam _out = LinqExpr.Parameter(typeof(float[]), "out");
         private readonly LinqParam _numSamples = LinqExpr.Parameter(typeof(int), "numSamples");
         private readonly LinqParam _storage = LinqExpr.Parameter(typeof(double[]), "storage");
+        private readonly LinqParam _buffers = LinqExpr.Parameter(typeof(Array[]), "buffers");
         private readonly LinqParam _i = LinqExpr.Variable(typeof(int), "i");
 
         private readonly List<LinqExpr> _body = new();
@@ -93,19 +111,56 @@ namespace SymDsp
                 initialStorage.Add(s.Decl.InitialValue);
             }
 
+            _slots[program.WriteIndex] = initialStorage.Count;
+            initialStorage.Add(0.0);
+
             WalkProcess(program);
 
-            var lambda = LinqExpr.Lambda<Action<float[], float[], int, double[]>>(
+            var lambda = LinqExpr.Lambda<Action<float[], float[], int, double[], Array[]>>(
                 LinqExpr.Block(_locals.Values.Append(_i), _body),
-                _in, _out, _numSamples, _storage);
+                _in, _out, _numSamples, _storage, _buffers);
 
-            return new JitDspInstance(lambda.Compile(), paramSlots, initialStorage.ToArray());
+            return new JitDspInstance(
+                lambda.Compile(),
+                paramSlots,
+                initialStorage.ToArray(),
+                program.DelayLines,
+                ClrType(program.SampleType));
         }
 
         protected override void BeginProcess(LoweredProgram program)
         {
-            foreach (var symbol in new Symbol[] { program.SampleRate }.Concat(program.Parameters).Concat(program.States))
+            for (int i = 0; i < program.DelayLines.Count; i++)
+            {
+                var line = program.DelayLines[i];
+                var buffer = Local(line);
+
+                _current.Add(LinqExpr.Assign(
+                    buffer,
+                    LinqExpr.Convert(LinqExpr.ArrayIndex(_buffers, LinqExpr.Constant(i)), buffer.Type)));
+
+                _current.Add(LinqExpr.Assign(
+                    Local(line.Mask),
+                    LinqExpr.Subtract(LinqExpr.ArrayLength(buffer), LinqExpr.Constant(1))));
+            }
+
+            foreach (var symbol in PersistentSymbols(program))
                 _current.Add(LinqExpr.Assign(Local(symbol), FromStorage(symbol)));
+        }
+
+        /// <summary>The values kept in storage between Process calls.</summary>
+        private static IEnumerable<Symbol> PersistentSymbols(LoweredProgram program)
+        {
+            yield return program.SampleRate;
+
+            foreach (var p in program.Parameters)
+                yield return p;
+
+            foreach (var s in program.States)
+                yield return s;
+
+            if (program.DelayLines.Count > 0)
+                yield return program.WriteIndex;
         }
 
         protected override void EmitAssign(Assign assign) =>
@@ -124,8 +179,13 @@ namespace SymDsp
                 LinqExpr.ArrayAccess(_out, _i),
                 ConvertNumber(_translator.Translate(output), output.Type, NumType.F32)));
 
+        protected override void EmitStore(BufferStore store) =>
+            _current.Add(LinqExpr.Assign(
+                LinqExpr.ArrayAccess(Local(store.Line), _translator.Translate(store.Index)),
+                _translator.Translate(store.Value)));
+
         protected override void EmitCommit(Commit commit) =>
-            _current.Add(LinqExpr.Assign(Local(commit.State), _translator.Translate(commit.Value)));
+            _current.Add(LinqExpr.Assign(Local(commit.Target), _translator.Translate(commit.Value)));
 
         protected override void EndSampleLoop(LoweredProgram program)
         {
@@ -145,7 +205,12 @@ namespace SymDsp
 
         protected override void EndProcess(LoweredProgram program)
         {
-            foreach (var s in program.States)
+            var stored = program.States.Cast<Symbol>();
+
+            if (program.DelayLines.Count > 0)
+                stored = stored.Append(program.WriteIndex);
+
+            foreach (var s in stored)
                 _current.Add(LinqExpr.Assign(Slot(s), ConvertNumber(Local(s), s.Type, NumType.F64)));
         }
 
@@ -153,7 +218,10 @@ namespace SymDsp
         {
             if (!_locals.TryGetValue(symbol, out var local))
             {
-                local = LinqExpr.Variable(ClrType(symbol.Type), symbol.Name);
+                // A delay line's local is its buffer, an array of the element type.
+                Type type = symbol is DelayLineSymbol ? ClrType(symbol.Type).MakeArrayType() : ClrType(symbol.Type);
+
+                local = LinqExpr.Variable(type, symbol.Name);
                 _locals[symbol] = local;
             }
 
@@ -172,13 +240,18 @@ namespace SymDsp
             NumType.F64 => typeof(double),
             NumType.F32 => typeof(float),
             NumType.Bool => typeof(bool),
+            NumType.I32 => typeof(int),
             _ => throw new ArgumentOutOfRangeException(nameof(type)),
         };
 
         private class LinqTranslator(LinqBackend backend) : ExprTranslator<LinqExpr>
         {
-            protected override LinqExpr Const(double value, NumType type) =>
-                type == NumType.F32 ? LinqExpr.Constant((float)value) : LinqExpr.Constant(value);
+            protected override LinqExpr Const(double value, NumType type) => type switch
+            {
+                NumType.F32 => LinqExpr.Constant((float)value),
+                NumType.I32 => LinqExpr.Constant((int)value),
+                _ => LinqExpr.Constant(value),
+            };
 
             protected override LinqExpr Ref(Symbol symbol) => backend.Local(symbol);
 
@@ -194,6 +267,7 @@ namespace SymDsp
                 BinaryOp.Le => LinqExpr.LessThanOrEqual(left, right),
                 BinaryOp.Gt => LinqExpr.GreaterThan(left, right),
                 BinaryOp.Ge => LinqExpr.GreaterThanOrEqual(left, right),
+                BinaryOp.BitAnd => LinqExpr.And(left, right),
                 BinaryOp.Min or BinaryOp.Max => LinqExpr.Call(MathMethod(op.ToString(), operandType, 2), left, right),
                 _ => throw new NotSupportedException($"Unknown operator {op}."),
             };
@@ -212,6 +286,9 @@ namespace SymDsp
 
                 return LinqExpr.Convert(operand, ClrType(to));
             }
+
+            protected override LinqExpr Load(DelayLineSymbol line, LinqExpr index) =>
+                LinqExpr.ArrayIndex(backend.Local(line), index);
 
             // MathF for float, Math for double, so float math stays in float.
             private static MethodInfo MathMethod(string name, NumType type, int argCount)

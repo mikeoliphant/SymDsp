@@ -13,4 +13,8 @@ public static class Basics
 
     public static Signal DryWetMix(this Signal dry, Signal wet, Signal mix) =>
         (dry * (1.0 - mix)) + (wet * mix);
+
+    /// <summary>The fractional part, x - floor(x), in [0, 1).</summary>
+    public static Signal Fract(this Signal x) =>
+        x - DspMath.Floor(x);
 }

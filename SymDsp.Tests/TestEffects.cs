@@ -89,3 +89,38 @@ public class GateMonoEffect : DspEffect
             Param("hold", 0.01, 0.0, 1.0),
             Param("release", 0.05, 0.001, 2.0));
 }
+
+/// <summary>Three taps of one signal: a constant, a parameter, and the current sample.</summary>
+public class DelayTapsEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.Delay(3) + (0.5 * input.Delay(Param("time", 10.0, 0.0, 100.0), maxSeconds: 0.01)) + (0.25 * input.Delay(0));
+}
+
+/// <summary>Feedback through a delay, plus a tap of the loop's output, which reads the same buffer.</summary>
+public class EchoEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        var feedback = Param("feedback", 0.5, 0.0, 0.95);
+
+        var echo = input.DelayFeedback(
+            Param("time", 0.25, 0.001, 1.0) * SampleRate,
+            (x, delayed) => x + (delayed * feedback),
+            maxSeconds: 1.0);
+
+        return echo + (0.5 * echo.Delay(48));
+    }
+}
+
+/// <summary>A per-sample fractional length. It follows the input, so float and double stay close.</summary>
+public class ModulatedDelayEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.LinearDelay(8.0 + (6.0 * input), maxSeconds: 0.001);
+}
+
+/// <summary>A length parameter that can go far past maxSeconds (0.25 s, 12000 samples at 48 kHz).</summary>
+public class ClampedDelayEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.Delay(Param("samples", 10.0, 0.0, 100000.0), maxSeconds: 0.25);
+}

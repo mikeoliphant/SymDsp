@@ -26,13 +26,13 @@ public class CrossBackendTests
 
 /// <summary>
 /// State must carry across Process calls: any block size has to give the same output as one big block.
-/// Uses the two most stateful cases (many states, feedback, block-rate coefficients).
+/// Uses the most stateful cases (many states, feedback, block-rate coefficients, a delay line).
 /// </summary>
 public class BlockSizeTests
 {
     public static IEnumerable<object[]> Data() =>
         from backend in DspBackend.Available()
-        from caseName in new[] { "MultibandNoiseGate", "ModulatedSaturatingFilter" }
+        from caseName in new[] { "MultibandNoiseGate", "ModulatedSaturatingFilter", "Echo" }
         select new object[] { backend.Name, caseName };
 
     [Theory]
