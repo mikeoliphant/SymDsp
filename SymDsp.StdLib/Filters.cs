@@ -134,13 +134,52 @@ public static class Filters
         return input.Biquad(b0, b1, 1.0, b1, b0);
     }
 
+    /// <summary>The coefficients of a Butterworth (k = 1/Q = √2) TPT state-variable filter.</summary>
+    private readonly record struct SvfCoefficients(Signal G, Signal InvD, Signal TwoInvD, Signal GInvD);
+
+    private static SvfCoefficients ButterworthSvfCoefficients(Signal cutoffHz)
+    {
+        Signal g = DspMath.Tan(cutoffHz * (Math.PI / DspGraph.SampleRate));
+        Signal d = (g * (g + Math.Sqrt(2.0))) + 1.0;
+
+        return new SvfCoefficients(g, 1.0 / d, 2.0 / d, g / d);
+    }
+
     /// <summary>
-    /// 4th-order Linkwitz-Riley (LR4 = 24 dB/oct) 2-way crossover.
+    /// Zavalishin's topology-preserving (TPT) state-variable filter, as Faust's fi.svf: the low, band and high
+    /// outputs of one 2nd-order Butterworth section. Unlike a biquad, its states are the integrators' outputs, so
+    /// it stays well behaved when the cutoff jumps, and it keeps precision at low cutoffs.
+    /// </summary>
+    private static (Signal Low, Signal Band, Signal High) ButterworthSvf(Signal x, SvfCoefficients c)
+    {
+        var s1 = DspGraph.Current.CreateState("svf1", 0.0);
+        var s2 = DspGraph.Current.CreateState("svf2", 0.0);
+
+        Signal t = s1.Read() + (c.G * (x - s2.Read()));
+        Signal band = c.InvD * t;
+        Signal low = s2.Read() + (c.GInvD * t);
+
+        s1.Write((c.TwoInvD * t) - s1.Read());
+        s2.Write((2.0 * low) - s2.Read());
+
+        Signal high = x - (low + (Math.Sqrt(2.0) * band));
+
+        return (low, band, high);
+    }
+
+    /// <summary>
+    /// 4th-order Linkwitz-Riley (LR4 = 24 dB/oct) 2-way crossover: two Butterworth sections per band, as Faust's
+    /// fi.crossover2LR4. Built on state-variable filters rather than biquads, so a sudden cutoff change doesn't
+    /// spike (biquads overshot ~30x on a 100x drop); the settled output is the same.
     /// </summary>
     public static (Signal Low, Signal High) Crossover2LR4(this Signal input, Signal cutoffHz)
     {
-        Signal low = input.ButterworthLP2(cutoffHz).ButterworthLP2(cutoffHz);
-        Signal high = input.ButterworthHP2(cutoffHz).ButterworthHP2(cutoffHz);
+        var c = ButterworthSvfCoefficients(cutoffHz);
+        var first = ButterworthSvf(input, c);
+
+        Signal low = ButterworthSvf(first.Low, c).Low;
+        Signal high = ButterworthSvf(first.High, c).High;
+
         return (low, high);
     }
 
