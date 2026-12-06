@@ -32,7 +32,8 @@ namespace SymDsp
                 }
             }
 
-            EmitOutput(program.Output);
+            for (int i = 0; i < program.Outputs.Count; i++)
+                EmitOutput(i, program.Outputs[i]);
 
             foreach (var commit in program.Commits)
                 EmitCommit(commit);
@@ -45,7 +46,8 @@ namespace SymDsp
         protected abstract void EmitAssign(Assign assign);
         protected abstract void EmitStore(BufferStore store);
         protected abstract void BeginSampleLoop(LoweredProgram program);
-        protected abstract void EmitOutput(LExpr output);
+        /// <summary>Writes output `index` (0 for a single-output effect) for the current sample.</summary>
+        protected abstract void EmitOutput(int index, LExpr output);
         protected abstract void EmitCommit(Commit commit);
         protected abstract void EndSampleLoop(LoweredProgram program);
         protected abstract void EndProcess(LoweredProgram program);

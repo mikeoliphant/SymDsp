@@ -1,6 +1,10 @@
 ﻿namespace SymDsp
 {
-    public abstract class DspEffect
+    /// <summary>
+    /// What every effect has: parameters and the sample rate. Derive from DspEffect (one output) or
+    /// DspMultiOutputEffect (several, such as a crossover's bands).
+    /// </summary>
+    public abstract class DspEffectBase
     {
         protected Signal SampleRate => DspGraph.SampleRate;
 
@@ -12,20 +16,44 @@
             ParamOptions? options = null) =>
             DspGraph.Current.AddParameter(name, defaultValue, min, max, options);
 
+        internal abstract Signal[] BuildOutputs(Signal input);
+    }
+
+    /// <summary>An effect with one input and one output.</summary>
+    public abstract class DspEffect : DspEffectBase
+    {
         public abstract Signal Build(Signal input);
+
+        internal override Signal[] BuildOutputs(Signal input) => [Build(input)];
+    }
+
+    /// <summary>
+    /// An effect with one input and several outputs, in the order Build returns them. The generated C++ takes an
+    /// array of output pointers (Process(const float*, float* const*, int)), and the JIT an array of arrays.
+    /// </summary>
+    public abstract class DspMultiOutputEffect : DspEffectBase
+    {
+        public abstract Signal[] Build(Signal input);
+
+        internal override Signal[] BuildOutputs(Signal input) => Build(input);
     }
 
     public static class DspCompiler
     {
         /// <summary>Runs the effect's Build and returns its graph, ready to compile with any backend.</summary>
-        public static DspGraph Build<TEffect>() where TEffect : DspEffect, new()
+        public static DspGraph Build<TEffect>() where TEffect : DspEffectBase, new()
         {
             var effect = new TEffect();
             var graph = new DspGraph { Info = EffectInfo.FromType(typeof(TEffect)) };
 
             using (graph.EnterScope())
             {
-                graph.Output = effect.Build(DspGraph.Input).Node;
+                var outputs = effect.BuildOutputs(DspGraph.Input);
+
+                if (outputs.Length == 0)
+                    throw new InvalidOperationException($"{typeof(TEffect).Name} has no outputs.");
+
+                graph.Outputs = outputs.Select(o => o.Node).ToList();
             }
 
             return graph;
@@ -39,7 +67,7 @@
         }
 
         public static string CompileCpp<TEffect>(string? className = null, DspPrecision precision = DspPrecision.Double)
-            where TEffect : DspEffect, new() =>
+            where TEffect : DspEffectBase, new() =>
             CompileCpp(Build<TEffect>(), className ?? typeof(TEffect).Name, precision);
 
         /// <summary>The file name generated C++ headers include for the descriptor types.</summary>
@@ -53,7 +81,7 @@
             string outputPath,
             string? className = null,
             DspPrecision precision = DspPrecision.Double)
-            where TEffect : DspEffect, new()
+            where TEffect : DspEffectBase, new()
         {
             string cppCode = CompileCpp<TEffect>(className, precision);
 
@@ -72,7 +100,7 @@
         }
 
         public static JitDspInstance CompileJit<TEffect>(DspPrecision precision = DspPrecision.Double)
-            where TEffect : DspEffect, new() =>
+            where TEffect : DspEffectBase, new() =>
             CompileJit(Build<TEffect>(), precision);
     }
 

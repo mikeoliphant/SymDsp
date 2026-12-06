@@ -170,6 +170,6 @@ namespace SymDsp
         WriteIndexSymbol WriteIndex,     // used only when there are delay lines
         IReadOnlyList<Assign> Block,     // once per Process call, before the sample loop
         IReadOnlyList<Statement> Sample, // per sample, in dependency order
-        LExpr Output,                    // per sample, after Sample and before Commit
+        IReadOnlyList<LExpr> Outputs,    // per sample, after Sample and before Commit; one or more
         IReadOnlyList<Commit> Commits);  // per sample, last; reads only values computed before it
 }

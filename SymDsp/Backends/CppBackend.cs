@@ -34,8 +34,12 @@ namespace SymDsp
             return backend.Result();
         }
 
+        private int _numOutputs;
+
         private void EmitClass(LoweredProgram program, string className, EffectInfo info)
         {
+            _numOutputs = program.Outputs.Count;
+
             string blockType = TypeName(program.BlockType);
             bool hasDelays = program.DelayLines.Count > 0;
 
@@ -66,6 +70,7 @@ namespace SymDsp
                 Line();
 
             Line($"static constexpr int NumParameters = {program.Parameters.Count};");
+            Line($"static constexpr int NumOutputs = {program.Outputs.Count};");
             Line();
             EmitDescriptor(program, info);
 
@@ -126,7 +131,12 @@ namespace SymDsp
             Line("}");
             Line();
 
-            Line("void Process(const float* in, float* out, int numSamples)");
+            // One output: a plain pointer. Several: an array of NumOutputs pointers.
+            if (program.Outputs.Count == 1)
+                Line("void Process(const float* in, float* out, int numSamples)");
+            else
+                Line("void Process(const float* in, float* const* out, int numSamples)");
+
             Line("{");
             Indent++;
             WalkProcess(program);
@@ -376,11 +386,12 @@ namespace SymDsp
             Line($"const {TypeName(program.Input.Type)} {program.Input.Name} = {read};");
         }
 
-        protected override void EmitOutput(LExpr output)
+        protected override void EmitOutput(int index, LExpr output)
         {
             string value = Expr(output);
+            string target = _numOutputs == 1 ? "out[i]" : $"out[{index}][i]";
 
-            Line($"out[i] = {(output.Type == NumType.F32 ? value : ConvertExpr(value, output.Type, NumType.F32))};");
+            Line($"{target} = {(output.Type == NumType.F32 ? value : ConvertExpr(value, output.Type, NumType.F32))};");
         }
 
         protected override void EndSampleLoop(LoweredProgram program)

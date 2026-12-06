@@ -225,8 +225,11 @@
         /// <summary>The effect's name, description and host hints.</summary>
         public EffectInfo Info { get; set; } = new();
 
-        /// <summary>The effect's output, set when the graph is built.</summary>
-        internal DspNode? Output { get; set; }
+        /// <summary>The effect's outputs (one or more), set when the graph is built.</summary>
+        internal IReadOnlyList<DspNode>? Outputs { get; set; }
+
+        /// <summary>How many outputs the effect has: 1, or more for a DspMultiOutputEffect.</summary>
+        public int NumOutputs => Outputs?.Count ?? 0;
 
         public Signal InputSignal => new(InputNode);
         public Signal SampleRateSignal => new(SampleRateNode);

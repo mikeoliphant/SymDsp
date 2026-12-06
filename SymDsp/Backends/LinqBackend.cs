@@ -7,19 +7,23 @@ namespace SymDsp
 
     public class JitDspInstance
     {
-        private readonly Action<float[], float[], int, double[], Array[]> _processDelegate;
+        private readonly Action<float[], float[][], int, double[], Array[]> _processDelegate;
         private readonly Dictionary<string, int> _paramSlots;
         private readonly double[] _storage;
         private readonly IReadOnlyList<DelayLineSymbol> _delayLines;
         private readonly Type _bufferElementType;
         private readonly Array[] _buffers;
 
+        // Reused by the single-output Process, so it doesn't allocate per call.
+        private readonly float[][] _singleOutput = new float[1][];
+
         internal JitDspInstance(
-            Action<float[], float[], int, double[], Array[]> processDelegate,
+            Action<float[], float[][], int, double[], Array[]> processDelegate,
             Dictionary<string, int> paramSlots,
             double[] initialStorage,
             IReadOnlyList<DelayLineSymbol> delayLines,
-            Type bufferElementType)
+            Type bufferElementType,
+            int numOutputs)
         {
             _processDelegate = processDelegate;
             _paramSlots = paramSlots;
@@ -28,8 +32,13 @@ namespace SymDsp
             _bufferElementType = bufferElementType;
             _buffers = new Array[delayLines.Count];
 
+            NumOutputs = numOutputs;
+
             Prepare(initialStorage[LinqBackend.SampleRateSlot]);
         }
+
+        /// <summary>1, or more for a DspMultiOutputEffect.</summary>
+        public int NumOutputs { get; }
 
         public void Prepare(double sampleRate)
         {
@@ -45,11 +54,27 @@ namespace SymDsp
                 _storage[slot] = value;
         }
 
-        public void Process(float[] input, float[] output, int numSamples) =>
-            _processDelegate(input, output, numSamples, _storage, _buffers);
+        /// <summary>Processes a single-output effect.</summary>
+        public void Process(float[] input, float[] output, int numSamples)
+        {
+            if (NumOutputs != 1)
+                throw new InvalidOperationException($"The effect has {NumOutputs} outputs; pass an array of them.");
 
-        public void Process(float[] input, float[] output) =>
-            _processDelegate(input, output, input.Length, _storage, _buffers);
+            _singleOutput[0] = output;
+
+            _processDelegate(input, _singleOutput, numSamples, _storage, _buffers);
+        }
+
+        public void Process(float[] input, float[] output) => Process(input, output, input.Length);
+
+        /// <summary>Processes into NumOutputs arrays, in the order the effect's Build returned them.</summary>
+        public void Process(float[] input, float[][] outputs, int numSamples)
+        {
+            if (outputs.Length != NumOutputs)
+                throw new ArgumentException($"The effect has {NumOutputs} outputs, not {outputs.Length}.", nameof(outputs));
+
+            _processDelegate(input, outputs, numSamples, _storage, _buffers);
+        }
     }
 
     /// <summary>
@@ -68,7 +93,8 @@ namespace SymDsp
         private readonly LinqTranslator _translator;
 
         private readonly LinqParam _in = LinqExpr.Parameter(typeof(float[]), "in");
-        private readonly LinqParam _out = LinqExpr.Parameter(typeof(float[]), "out");
+        private readonly LinqParam _out = LinqExpr.Parameter(typeof(float[][]), "out");
+        private readonly List<LinqParam> _outputLocals = new();
         private readonly LinqParam _numSamples = LinqExpr.Parameter(typeof(int), "numSamples");
         private readonly LinqParam _storage = LinqExpr.Parameter(typeof(double[]), "storage");
         private readonly LinqParam _buffers = LinqExpr.Parameter(typeof(Array[]), "buffers");
@@ -116,8 +142,8 @@ namespace SymDsp
 
             WalkProcess(program);
 
-            var lambda = LinqExpr.Lambda<Action<float[], float[], int, double[], Array[]>>(
-                LinqExpr.Block(_locals.Values.Append(_i), _body),
+            var lambda = LinqExpr.Lambda<Action<float[], float[][], int, double[], Array[]>>(
+                LinqExpr.Block(_locals.Values.Concat(_outputLocals).Append(_i), _body),
                 _in, _out, _numSamples, _storage, _buffers);
 
             return new JitDspInstance(
@@ -125,11 +151,21 @@ namespace SymDsp
                 paramSlots,
                 initialStorage.ToArray(),
                 program.DelayLines,
-                ClrType(program.SampleType));
+                ClrType(program.SampleType),
+                program.Outputs.Count);
         }
 
         protected override void BeginProcess(LoweredProgram program)
         {
+            // Each output array into a local, once per call.
+            for (int i = 0; i < program.Outputs.Count; i++)
+            {
+                var local = LinqExpr.Variable(typeof(float[]), $"out{i}");
+
+                _outputLocals.Add(local);
+                _current.Add(LinqExpr.Assign(local, LinqExpr.ArrayIndex(_out, LinqExpr.Constant(i))));
+            }
+
             for (int i = 0; i < program.DelayLines.Count; i++)
             {
                 var line = program.DelayLines[i];
@@ -174,9 +210,9 @@ namespace SymDsp
             _current.Add(LinqExpr.Assign(Local(program.Input), ConvertNumber(read, NumType.F32, program.Input.Type)));
         }
 
-        protected override void EmitOutput(LExpr output) =>
+        protected override void EmitOutput(int index, LExpr output) =>
             _current.Add(LinqExpr.Assign(
-                LinqExpr.ArrayAccess(_out, _i),
+                LinqExpr.ArrayAccess(_outputLocals[index], _i),
                 ConvertNumber(_translator.Translate(output), output.Type, NumType.F32)));
 
         protected override void EmitStore(BufferStore store) =>

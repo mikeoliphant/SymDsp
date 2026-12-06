@@ -8,6 +8,10 @@ public abstract class DspBackend
 {
     public abstract string Name { get; }
 
+    /// <summary>
+    /// Returns the effect's output; an effect with several outputs gives them one after another, each as long as
+    /// the input (see SplitOutputs).
+    /// </summary>
     public abstract float[] Run(
         EffectCase effectCase,
         float[] input,
@@ -30,6 +34,10 @@ public abstract class DspBackend
 
     public static DspBackend Get(string name) => Available().Single(b => b.Name == name);
 
+    /// <summary>Splits Run's result for a multi-output effect into its outputs.</summary>
+    public static float[][] SplitOutputs(float[] output, int inputLength) =>
+        output.Chunk(inputLength).ToArray();
+
     public static IEnumerable<object[]> AvailableNames() => Available().Select(b => new object[] { b.Name });
 }
 
@@ -45,17 +53,24 @@ public class JitBackend : DspBackend
         foreach (var (name, value) in effectCase.Parameters)
             jit.SetParameter(name, value);
 
-        var output = new float[input.Length];
+        int numOutputs = jit.NumOutputs;
+        var output = new float[input.Length * numOutputs];
         var inBlock = new float[blockSize];
-        var outBlock = new float[blockSize];
+        var outBlocks = Enumerable.Range(0, numOutputs).Select(_ => new float[blockSize]).ToArray();
 
         for (int start = 0; start < input.Length; start += blockSize)
         {
             int count = Math.Min(blockSize, input.Length - start);
 
             Array.Copy(input, start, inBlock, 0, count);
-            jit.Process(inBlock, outBlock, count);
-            Array.Copy(outBlock, 0, output, start, count);
+
+            if (numOutputs == 1)
+                jit.Process(inBlock, outBlocks[0], count);
+            else
+                jit.Process(inBlock, outBlocks, count);
+
+            for (int k = 0; k < numOutputs; k++)
+                Array.Copy(outBlocks[k], 0, output, k * input.Length + start, count);
         }
 
         return output;

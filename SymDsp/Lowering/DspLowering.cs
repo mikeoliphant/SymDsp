@@ -19,7 +19,7 @@ namespace SymDsp
     {
         public static LoweredProgram Lower(DspGraph graph, DspPrecision precision, IEnumerable<string>? reservedNames = null)
         {
-            var output = graph.Output
+            var outputs = graph.Outputs
                 ?? throw new InvalidOperationException("The graph has no output. Build it with DspCompiler.Build.");
 
             var (blockType, sampleType) = precision switch
@@ -41,7 +41,7 @@ namespace SymDsp
 
             var typer = new Typer(blockType, sampleType, input, sampleRate, parameters, states, delayLines, writeIndex);
 
-            LExpr typedOutput = typer.Coerce(output, sampleType);
+            var typedOutputs = outputs.Select(o => typer.Coerce(o, sampleType)).ToList();
 
             var typedNexts = states
                 .Where(s => s.Decl.Next is not null)
@@ -54,13 +54,13 @@ namespace SymDsp
 
             var hoister = new Hoister(
                 [
-                    typedOutput,
+                    .. typedOutputs,
                     .. typedNexts.Select(n => n.Value),
                     .. typedWrites.Values.SelectMany(w => new[] { w.Index, w.Value }),
                 ],
                 typedWrites);
 
-            LExpr loweredOutput = hoister.Rewrite(typedOutput);
+            var loweredOutputs = typedOutputs.Select(hoister.Rewrite).ToList();
 
             var nexts = typedNexts.Select(n => (n.State, Value: hoister.Rewrite(n.Value))).ToList();
 
@@ -111,7 +111,7 @@ namespace SymDsp
                 writeIndex,
                 hoister.Block,
                 hoister.Sample,
-                loweredOutput,
+                loweredOutputs,
                 commits);
 
             Namer.AssignNames(program, reservedNames ?? []);

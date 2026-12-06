@@ -18,6 +18,26 @@ public class CppToolchain
         #include <vector>
         #include "Effect.h"
 
+        // A template, so only the branch for the effect's output count is compiled. Output k of a multi-output
+        // effect goes to out + k * stride.
+        template <typename TEffect>
+        void ProcessBlock(TEffect& effect, const float* in, float* out, size_t stride, int count)
+        {
+            if constexpr (TEffect::NumOutputs == 1)
+            {
+                effect.Process(in, out, count);
+            }
+            else
+            {
+                float* outs[TEffect::NumOutputs];
+
+                for (int k = 0; k < TEffect::NumOutputs; ++k)
+                    outs[k] = out + k * stride;
+
+                effect.Process(in, outs, count);
+            }
+        }
+
         // usage: driver <in.f32> <out.f32> <blockSize> <sampleRate> [index=value ...]
         int main(int argc, char** argv)
         {
@@ -53,12 +73,14 @@ public class CppToolchain
                 effect.SetParameter(static_cast<int>(index), std::strtod(separator + 1, nullptr));
             }
 
-            std::vector<float> output(input.size());
+            // Several outputs are written one after another: output k starts at k * input.size().
+            std::vector<float> output(input.size() * Effect::NumOutputs);
 
             for (size_t start = 0; start < input.size(); start += static_cast<size_t>(blockSize))
             {
                 int count = static_cast<int>(std::min(static_cast<size_t>(blockSize), input.size() - start));
-                effect.Process(input.data() + start, output.data() + start, count);
+
+                ProcessBlock(effect, input.data() + start, output.data() + start, input.size(), count);
             }
 
             std::FILE* outFile = std::fopen(argv[2], "wb");

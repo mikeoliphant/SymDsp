@@ -56,7 +56,7 @@ public class EffectCase
         (string Name, double Value)[]? parameters = null,
         IReadOnlyList<TestSignal>? signals = null,
         double floatTolerance = 1e-4)
-        where TEffect : DspEffect, new()
+        where TEffect : DspEffectBase, new()
     {
         return new EffectCase(
             name,

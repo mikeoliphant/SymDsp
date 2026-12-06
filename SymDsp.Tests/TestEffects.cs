@@ -124,3 +124,24 @@ public class ClampedDelayEffect : DspEffect
 {
     public override Signal Build(Signal input) => input.Delay(Param("samples", 10.0, 0.0, 100000.0), maxSeconds: 0.25);
 }
+
+/// <summary>A 2-way LR4 crossover with both bands as outputs: low, then high.</summary>
+public class Crossover2SplitEffect : DspMultiOutputEffect
+{
+    public override Signal[] Build(Signal input)
+    {
+        var (low, high) = input.Crossover2LR4(Param("cutoff", 1000.0, 20.0, 20000.0));
+
+        return [low, high];
+    }
+}
+
+public class Crossover2LowEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.Crossover2LR4(Param("cutoff", 1000.0, 20.0, 20000.0)).Low;
+}
+
+public class Crossover2HighEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.Crossover2LR4(Param("cutoff", 1000.0, 20.0, 20000.0)).High;
+}
