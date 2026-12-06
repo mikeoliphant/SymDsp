@@ -90,6 +90,14 @@ public class CppToolchain
             std::fwrite(output.data(), sizeof(float), output.size(), outFile);
             std::fclose(outFile);
 
+            const SymDsp::ParameterInfo* info = Effect::GetParameterInfo();
+
+            for (int p = 0; p < Effect::NumParameters; ++p)
+            {
+                if (info[p].IsOutput)
+                    std::printf("output %d %.17g\n", p, effect.GetParameter(p));
+            }
+
             return 0;
         }
         """;
@@ -128,6 +136,15 @@ public class CppToolchain
         float[] input,
         int blockSize,
         double sampleRate,
+        IEnumerable<string> parameterArgs) =>
+        RunDriverWithOutputParams(exePath, input, blockSize, sampleRate, parameterArgs).Output;
+
+    /// <summary>Runs the driver; OutputParams are the output parameters after the last block, by index.</summary>
+    public (float[] Output, IReadOnlyDictionary<int, double> OutputParams) RunDriverWithOutputParams(
+        string exePath,
+        float[] input,
+        int blockSize,
+        double sampleRate,
         IEnumerable<string> parameterArgs)
     {
         string runDir = Path.Combine(_workRoot, "run-" + Guid.NewGuid().ToString("N"));
@@ -154,9 +171,17 @@ public class CppToolchain
 
         var output = GoldenStore.ReadSamples(outPath);
 
+        var outputParams = log
+            .Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Where(l => l.StartsWith("output ", StringComparison.Ordinal))
+            .Select(l => l.Split(' '))
+            .ToDictionary(
+                f => int.Parse(f[1], System.Globalization.CultureInfo.InvariantCulture),
+                f => double.Parse(f[2], System.Globalization.CultureInfo.InvariantCulture));
+
         Directory.Delete(runDir, recursive: true);
 
-        return output;
+        return (output, outputParams);
     }
 
     private string BuildDriver(EffectCase effectCase, DspPrecision precision, string dirName)

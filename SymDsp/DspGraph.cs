@@ -175,13 +175,20 @@
 
     public class ParamDecl
     {
-        internal ParamDecl(string name, double defaultValue, double min, double max, ParamOptions? options)
+        internal ParamDecl(
+            string name,
+            double defaultValue,
+            double min,
+            double max,
+            ParamOptions? options,
+            DspNode? value = null)
         {
             Name = name;
             DefaultValue = defaultValue;
             Min = min;
             Max = max;
             Options = options ?? new ParamOptions();
+            Value = value;
 
             Node = new ParamNode(this);
         }
@@ -193,6 +200,15 @@
 
         /// <summary>How hosts should present the parameter.</summary>
         public ParamOptions Options { get; }
+
+        /// <summary>
+        /// An output parameter: a value the effect reports to the host (a meter, a readout, a state) rather than
+        /// one the host sets. Its DefaultValue is its Min, the value before the first Process.
+        /// </summary>
+        public bool IsOutput => Value is not null;
+
+        /// <summary>An output parameter's value, computed every sample.</summary>
+        internal DspNode? Value { get; }
 
         internal ParamNode Node { get; }
     }
@@ -216,7 +232,9 @@
 
         public IReadOnlyList<StateDecl> States => _states;
 
-        /// <summary>Parameters in the order they were declared. Generated code indexes them in this order.</summary>
+        /// <summary>
+        /// Parameters, input and output, in the order they were declared. Generated code indexes them in this order.
+        /// </summary>
         public IReadOnlyList<ParamDecl> Parameters => _params;
 
         internal InputNode InputNode { get; } = new();
@@ -258,7 +276,10 @@
             double max = 1.0,
             ParamOptions? options = null)
         {
-            if (!_paramsByName.TryGetValue(name, out var decl))
+            if (_paramsByName.TryGetValue(name, out var decl) && decl.IsOutput)
+                throw new ArgumentException($"There's already an output parameter named '{name}'.", nameof(name));
+
+            if (decl is null)
             {
                 decl = new ParamDecl(name, defaultValue, min, max, options);
 
@@ -267,6 +288,26 @@
             }
 
             return new Signal(decl.Node);
+        }
+
+        /// <summary>
+        /// Declares an output parameter: a value the host reads after each Process call, the value at the block's
+        /// last sample (see ParamDecl.IsOutput).
+        /// </summary>
+        public void AddOutputParameter(
+            string name,
+            Signal value,
+            double min = 0.0,
+            double max = 1.0,
+            ParamOptions? options = null)
+        {
+            if (_paramsByName.ContainsKey(name))
+                throw new ArgumentException($"There's already a parameter named '{name}'.", nameof(name));
+
+            var decl = new ParamDecl(name, min, min, max, options, value.Node);
+
+            _params.Add(decl);
+            _paramsByName[name] = decl;
         }
 
         public StateDecl CreateState(string hint = "state", double initialValue = 0.0)

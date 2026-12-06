@@ -9,6 +9,7 @@ namespace SymDsp
     {
         private readonly Action<float[], float[][], int, double[], Array[]> _processDelegate;
         private readonly Dictionary<string, int> _paramSlots;
+        private readonly HashSet<string> _outputParams;
         private readonly double[] _storage;
         private readonly IReadOnlyList<DelayLineSymbol> _delayLines;
         private readonly Type _bufferElementType;
@@ -23,7 +24,8 @@ namespace SymDsp
             double[] initialStorage,
             IReadOnlyList<DelayLineSymbol> delayLines,
             Type bufferElementType,
-            int numOutputs)
+            int numOutputs,
+            IReadOnlyList<string> outputParameterNames)
         {
             _processDelegate = processDelegate;
             _paramSlots = paramSlots;
@@ -33,6 +35,8 @@ namespace SymDsp
             _buffers = new Array[delayLines.Count];
 
             NumOutputs = numOutputs;
+            OutputParameterNames = outputParameterNames;
+            _outputParams = outputParameterNames.ToHashSet();
 
             Prepare(initialStorage[LinqBackend.SampleRateSlot]);
         }
@@ -48,11 +52,21 @@ namespace SymDsp
                 _buffers[i] = Array.CreateInstance(_bufferElementType, _delayLines[i].BufferSize(sampleRate));
         }
 
+        /// <summary>Sets an input parameter. Unknown names and output parameters are ignored.</summary>
         public void SetParameter(string name, double value)
         {
-            if (_paramSlots.TryGetValue(name, out int slot))
+            if (_paramSlots.TryGetValue(name, out int slot) && !_outputParams.Contains(name))
                 _storage[slot] = value;
         }
+
+        /// <summary>The output parameters' names, in declaration order.</summary>
+        public IReadOnlyList<string> OutputParameterNames { get; }
+
+        /// <summary>Any parameter's value; an output parameter's is from the last sample of the last Process call.</summary>
+        public double GetParameter(string name) =>
+            _paramSlots.TryGetValue(name, out int slot)
+                ? _storage[slot]
+                : throw new ArgumentException($"There's no parameter named '{name}'.", nameof(name));
 
         /// <summary>Processes a single-output effect.</summary>
         public void Process(float[] input, float[] output, int numSamples)
@@ -137,6 +151,11 @@ namespace SymDsp
                 initialStorage.Add(s.Decl.InitialValue);
             }
 
+            // An output parameter's working copy lives in its parameter's slot: loaded at the start of Process,
+            // stored at the end.
+            foreach (var local in program.OutputParams.Select(u => u.Local))
+                _slots[local] = _slots[local.Param];
+
             _slots[program.WriteIndex] = initialStorage.Count;
             initialStorage.Add(0.0);
 
@@ -152,7 +171,8 @@ namespace SymDsp
                 initialStorage.ToArray(),
                 program.DelayLines,
                 ClrType(program.SampleType),
-                program.Outputs.Count);
+                program.Outputs.Count,
+                program.Parameters.Where(p => p.Decl.IsOutput).Select(p => p.Decl.Name).ToList());
         }
 
         protected override void BeginProcess(LoweredProgram program)
@@ -195,6 +215,9 @@ namespace SymDsp
             foreach (var s in program.States)
                 yield return s;
 
+            foreach (var o in program.OutputParams)
+                yield return o.Local;
+
             if (program.DelayLines.Count > 0)
                 yield return program.WriteIndex;
         }
@@ -220,6 +243,9 @@ namespace SymDsp
                 LinqExpr.ArrayAccess(Local(store.Line), _translator.Translate(store.Index)),
                 _translator.Translate(store.Value)));
 
+        protected override void EmitOutputParam(OutputParamUpdate update) =>
+            _current.Add(LinqExpr.Assign(Local(update.Local), _translator.Translate(update.Value)));
+
         protected override void EmitCommit(Commit commit) =>
             _current.Add(LinqExpr.Assign(Local(commit.Target), _translator.Translate(commit.Value)));
 
@@ -241,7 +267,7 @@ namespace SymDsp
 
         protected override void EndProcess(LoweredProgram program)
         {
-            var stored = program.States.Cast<Symbol>();
+            var stored = program.States.Cast<Symbol>().Concat(program.OutputParams.Select(o => o.Local));
 
             if (program.DelayLines.Count > 0)
                 stored = stored.Append(program.WriteIndex);

@@ -16,6 +16,18 @@
             ParamOptions? options = null) =>
             DspGraph.Current.AddParameter(name, defaultValue, min, max, options);
 
+        /// <summary>
+        /// An output parameter: reports a value to the host, such as gain reduction for a meter, a readout or a
+        /// state. The generated code keeps the value at each block's last sample.
+        /// </summary>
+        protected void OutputParam(
+            string name,
+            Signal value,
+            double min = 0.0,
+            double max = 1.0,
+            ParamOptions? options = null) =>
+            DspGraph.Current.AddOutputParameter(name, value, min, max, options);
+
         internal abstract Signal[] BuildOutputs(Signal input);
     }
 

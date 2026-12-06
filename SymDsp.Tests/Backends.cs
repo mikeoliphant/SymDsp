@@ -18,6 +18,13 @@ public abstract class DspBackend
         int blockSize,
         DspPrecision precision = DspPrecision.Double);
 
+    /// <summary>Like Run, and also returns each output parameter's value after the last block, by name.</summary>
+    public abstract (float[] Output, IReadOnlyDictionary<string, double> OutputParams) RunWithOutputParams(
+        EffectCase effectCase,
+        float[] input,
+        int blockSize,
+        DspPrecision precision = DspPrecision.Double);
+
     public override string ToString() => Name;
 
     public static readonly DspBackend Jit = new JitBackend();
@@ -45,7 +52,14 @@ public class JitBackend : DspBackend
 {
     public override string Name => "jit";
 
-    public override float[] Run(EffectCase effectCase, float[] input, int blockSize, DspPrecision precision)
+    public override float[] Run(EffectCase effectCase, float[] input, int blockSize, DspPrecision precision) =>
+        RunWithOutputParams(effectCase, input, blockSize, precision).Output;
+
+    public override (float[] Output, IReadOnlyDictionary<string, double> OutputParams) RunWithOutputParams(
+        EffectCase effectCase,
+        float[] input,
+        int blockSize,
+        DspPrecision precision)
     {
         var jit = effectCase.CompileJit(precision);
         jit.Prepare(TestSignals.SampleRate);
@@ -73,7 +87,9 @@ public class JitBackend : DspBackend
                 Array.Copy(outBlocks[k], 0, output, k * input.Length + start, count);
         }
 
-        return output;
+        var outputParams = jit.OutputParameterNames.ToDictionary(name => name, jit.GetParameter);
+
+        return (output, outputParams);
     }
 }
 
@@ -81,7 +97,14 @@ public class CppBackend : DspBackend
 {
     public override string Name => "cpp";
 
-    public override float[] Run(EffectCase effectCase, float[] input, int blockSize, DspPrecision precision)
+    public override float[] Run(EffectCase effectCase, float[] input, int blockSize, DspPrecision precision) =>
+        RunWithOutputParams(effectCase, input, blockSize, precision).Output;
+
+    public override (float[] Output, IReadOnlyDictionary<string, double> OutputParams) RunWithOutputParams(
+        EffectCase effectCase,
+        float[] input,
+        int blockSize,
+        DspPrecision precision)
     {
         var toolchain = CppToolchain.Instance
             ?? throw new InvalidOperationException("No C++ toolchain available.");
@@ -95,7 +118,12 @@ public class CppBackend : DspBackend
             return FormattableString.Invariant($"{index}={p.Value:R}");
         });
 
-        return toolchain.RunDriver(exePath, input, blockSize, TestSignals.SampleRate, parameterArgs);
+        var (output, outputParams) =
+            toolchain.RunDriverWithOutputParams(exePath, input, blockSize, TestSignals.SampleRate, parameterArgs);
+
+        var byName = outputParams.ToDictionary(p => order[p.Key], p => p.Value);
+
+        return (output, byName);
     }
 
     private static int IndexOf(IReadOnlyList<string> order, string name, string caseName)

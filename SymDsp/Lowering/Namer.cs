@@ -14,6 +14,7 @@ namespace SymDsp
         [
             "in", "out", "i", "numSamples", "index", "value", "newSampleRate", "state", "storage",
             "Process", "Prepare", "SetParameter", "NumParameters", "State",
+            "Reset", "NumOutputs", "GetParameter", "GetEffectInfo", "GetParameterInfo",
             "buffers", "delays", "Delays", "DelayBufferSize",
         ];
 
@@ -61,6 +62,9 @@ namespace SymDsp
 
             foreach (var p in program.Parameters)
                 p.Name = Take(p.Decl.Name);
+
+            foreach (var o in program.OutputParams)
+                o.Local.Name = Take($"{o.Local.Param.Name}_value");
 
             foreach (var s in program.States)
                 s.Name = Take($"{s.Decl.Hint}_{s.Decl.Index}");

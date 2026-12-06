@@ -25,6 +25,56 @@ public static class Dynamics
     }
 
     /// <summary>
+    /// A compressor's static curve: how many dB to reduce a level of inputDb by. No reduction below the knee;
+    /// above it, the level over the threshold is divided by the ratio; across the knee (kneeDb wide, centered on
+    /// the threshold) a quadratic joins the two smoothly. A knee of 0 is a hard knee.
+    /// (Giannoulis, Massberg and Reiss, "Digital Dynamic Range Compressor Design", JAES 2012.)
+    /// </summary>
+    public static Signal CompressorReductionDb(Signal inputDb, Signal thresholdDb, Signal ratio, Signal kneeDb)
+    {
+        Signal over = inputDb - thresholdDb;
+        Signal slope = 1.0 - (1.0 / ratio);
+
+        Signal aboveKnee = slope * over;
+
+        // The quadratic only applies where |2·over| <= knee, so the floor just keeps a 0 knee from dividing by 0.
+        Signal intoKnee = over + (kneeDb * 0.5);
+        Signal inKnee = slope * intoKnee * intoKnee / (2.0 * DspMath.Max(kneeDb, 1e-6));
+
+        return DspMath.Select(
+            (2.0 * over) < -kneeDb,
+            0.0,
+            DspMath.Select((2.0 * over) > kneeDb, aboveKnee, inKnee));
+    }
+
+    /// <summary>
+    /// A feed-forward compressor's gain (linear, at most 1) for this input. The reduction is computed from the
+    /// instantaneous level in dB, then smoothed: release first (a peak hold that decays), then attack, so the
+    /// attack and release times act independently ("smooth decoupled peak detector", Giannoulis et al. 2012).
+    /// Time constants are exp(-1/(t·SR)) one-poles.
+    /// </summary>
+    public static Signal CompressorGain(
+        this Signal input,
+        Signal thresholdDb,
+        Signal ratio,
+        Signal kneeDb,
+        Signal attackSec,
+        Signal releaseSec)
+    {
+        Signal sampleRate = DspGraph.SampleRate;
+
+        Signal attack = DspMath.Exp(-1.0 / (attackSec * sampleRate));
+        Signal release = DspMath.Exp(-1.0 / (releaseSec * sampleRate));
+
+        Signal reduction = CompressorReductionDb(input.LinearToDb(), thresholdDb, ratio, kneeDb);
+
+        Signal held = reduction.Feedback((r, prev) => DspMath.Max(r, (release * prev) + ((1.0 - release) * r)));
+        Signal smoothed = held.Feedback((h, prev) => (attack * prev) + ((1.0 - attack) * h));
+
+        return (-smoothed).DbToLinear();
+    }
+
+    /// <summary>
     /// Hard-knee gate with hold time matching Faust's gate_mono / gate_gain_mono.
     /// </summary>
     public static Signal GateMono(

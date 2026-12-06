@@ -1,9 +1,10 @@
 namespace SymDsp
 {
     /// <summary>
-    /// A C++ header with one class: public parameters, SetParameter(int, double), Prepare(double), Reset() and
-    /// Process(const float*, float*, int), and the descriptor (GetEffectInfo, GetParameterInfo) that host
-    /// wrappers read instead of per-effect code. The descriptor types are in the support header (SupportHeader,
+    /// A C++ header with one class: public parameters (input and output), SetParameter(int, double),
+    /// GetParameter(int), Prepare(double), Reset() and Process(const float*, float*, int), and the descriptor
+    /// (GetEffectInfo, GetParameterInfo) that host wrappers read instead of per-effect code. Output parameters
+    /// are set by Process, to the value at the block's last sample. The descriptor types are in the support header (SupportHeader,
     /// SymDspInfo.h), which every generated header includes. State lives in a private struct and is
     /// copied into locals for the duration of Process, so the compiler can keep it in registers. Delay
     /// buffers are std::vectors sized in Prepare (the constructor prepares for 48 kHz); their data pointers
@@ -62,8 +63,10 @@ namespace SymDsp
 
             foreach (var p in program.Parameters)
             {
-                Line($"{blockType} {p.Name} = {Literal(p.Decl.DefaultValue, p.Type)}; " +
-                     $"// [{Literal(p.Decl.Min, NumType.F64)}, {Literal(p.Decl.Max, NumType.F64)}]");
+                string range = $"[{Literal(p.Decl.Min, NumType.F64)}, {Literal(p.Decl.Max, NumType.F64)}]";
+                string comment = p.Decl.IsOutput ? $"output {range}, set by Process" : range;
+
+                Line($"{blockType} {p.Name} = {Literal(p.Decl.DefaultValue, p.Type)}; // {comment}");
             }
 
             if (program.Parameters.Count > 0)
@@ -92,9 +95,28 @@ namespace SymDsp
             Line("{");
             Indent++;
 
-            foreach (var p in program.Parameters)
+            // Output parameters are set by Process, so setting one does nothing.
+            foreach (var p in program.Parameters.Where(p => !p.Decl.IsOutput))
                 Line($"case {p.Index}: {p.Name} = {FromDouble("value", p.Type)}; break;");
 
+            Indent--;
+            Line("}");
+            Indent--;
+            Line("}");
+            Line();
+
+            Line("// Any parameter's value; an output parameter's is from the last Process call.");
+            Line("double GetParameter(int index) const");
+            Line("{");
+            Indent++;
+            Line("switch (index)");
+            Line("{");
+            Indent++;
+
+            foreach (var p in program.Parameters)
+                Line($"case {p.Index}: return {p.Name};");
+
+            Line("default: return 0.0;");
             Indent--;
             Line("}");
             Indent--;
@@ -118,11 +140,14 @@ namespace SymDsp
             Line("}");
             Line();
 
-            Line("// Clears the state and delay buffers; the parameters and sample rate stay.");
+            Line("// Clears the state, delay buffers and output parameters; the other parameters and sample rate stay.");
             Line("void Reset()");
             Line("{");
             Indent++;
             Line("state = State();");
+
+            foreach (var p in program.Parameters.Where(p => p.Decl.IsOutput))
+                Line($"{p.Name} = {Literal(p.Decl.DefaultValue, p.Type)};");
 
             foreach (var line in program.DelayLines)
                 Line($"std::fill(delays.{line.Name}.begin(), delays.{line.Name}.end(), {Literal(0.0, line.Type)});");
@@ -206,6 +231,7 @@ namespace SymDsp
             Line("double Step;");
             Line("double Power;");
             Line("bool Advanced;");
+            Line("bool IsOutput; // set by the effect (a meter, readout or state) rather than by the host");
             Line("const MetaEntry* Meta;");
             Line("int NumMeta;");
             Indent--;
@@ -270,7 +296,7 @@ namespace SymDsp
                     Line($"{{ {CppString(d.Name)}, {Literal(d.DefaultValue, NumType.F64)}, {Literal(d.Min, NumType.F64)}, " +
                          $"{Literal(d.Max, NumType.F64)}, {CppString(o.Description)}, {CppString(o.Format)}, " +
                          $"{Literal(o.Step ?? 0.0, NumType.F64)}, {Literal(o.Power, NumType.F64)}, " +
-                         $"{(o.Advanced ? "true" : "false")}, {metaNames[p.Index]}, {o.Meta.Count} }},");
+                         $"{Bool(o.Advanced)}, {Bool(d.IsOutput)}, {metaNames[p.Index]}, {o.Meta.Count} }},");
                 }
 
                 Indent--;
@@ -283,6 +309,8 @@ namespace SymDsp
             Line("}");
             Line();
         }
+
+        private static string Bool(bool value) => value ? "true" : "false";
 
         /// <summary>Writes a local MetaEntry array if there are entries; returns the expression to point at it.</summary>
         private string EmitMetaArray(string name, IReadOnlyDictionary<string, string> meta)
@@ -369,9 +397,21 @@ namespace SymDsp
             if (program.DelayLines.Count > 0)
                 Line($"int {program.WriteIndex.Name} = state.{program.WriteIndex.Name};");
 
-            if (program.States.Count > 0 || program.DelayLines.Count > 0)
+            // A working copy per output parameter, so the loop doesn't store to a member every sample.
+            foreach (var local in program.OutputParams.Select(u => u.Local))
+            {
+                var param = local.Param;
+                string load = param.Type == local.Type ? param.Name : ConvertExpr(param.Name, param.Type, local.Type);
+
+                Line($"{TypeName(local.Type)} {local.Name} = {load};");
+            }
+
+            if (program.States.Count > 0 || program.DelayLines.Count > 0 || program.OutputParams.Count > 0)
                 Line();
         }
+
+        protected override void EmitOutputParam(OutputParamUpdate update) =>
+            Line($"{update.Local.Name} = {Expr(update.Value)};");
 
         protected override void BeginSampleLoop(LoweredProgram program)
         {
@@ -402,7 +442,7 @@ namespace SymDsp
 
         protected override void EndProcess(LoweredProgram program)
         {
-            if (program.States.Count > 0 || program.DelayLines.Count > 0)
+            if (program.States.Count > 0 || program.DelayLines.Count > 0 || program.OutputParams.Count > 0)
                 Line();
 
             foreach (var s in program.States)
@@ -410,6 +450,14 @@ namespace SymDsp
 
             if (program.DelayLines.Count > 0)
                 Line($"state.{program.WriteIndex.Name} = {program.WriteIndex.Name};");
+
+            foreach (var local in program.OutputParams.Select(u => u.Local))
+            {
+                var param = local.Param;
+                string value = local.Type == param.Type ? local.Name : ConvertExpr(local.Name, local.Type, param.Type);
+
+                Line($"{param.Name} = {value};");
+            }
         }
 
         protected override string TypeName(NumType type) => type switch

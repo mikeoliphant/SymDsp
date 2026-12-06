@@ -42,6 +42,15 @@ namespace SymDsp
 
     internal class TempSymbol(NumType type) : Symbol(type);
 
+    /// <summary>
+    /// An output parameter's working copy, assigned every sample in the sample type and stored into the
+    /// parameter (its public member) once Process ends.
+    /// </summary>
+    internal class OutputLocalSymbol(ParamSymbol param, NumType type) : Symbol(type)
+    {
+        public ParamSymbol Param { get; } = param;
+    }
+
     /// <summary>A delay line's buffer. Its type is the element type (the sample type).</summary>
     internal class DelayLineSymbol(DelayLine line, NumType type) : Symbol(type)
     {
@@ -158,6 +167,9 @@ namespace SymDsp
     /// <summary>Sets a value that persists to the next sample: a state, or the delay write index.</summary>
     internal record Commit(Symbol Target, LExpr Value);
 
+    /// <summary>Sets an output parameter's working copy to this sample's value.</summary>
+    internal record OutputParamUpdate(OutputLocalSymbol Local, LExpr Value);
+
     internal record LoweredProgram(
         DspPrecision Precision,
         NumType BlockType,
@@ -171,5 +183,6 @@ namespace SymDsp
         IReadOnlyList<Assign> Block,     // once per Process call, before the sample loop
         IReadOnlyList<Statement> Sample, // per sample, in dependency order
         IReadOnlyList<LExpr> Outputs,    // per sample, after Sample and before Commit; one or more
-        IReadOnlyList<Commit> Commits);  // per sample, last; reads only values computed before it
+        IReadOnlyList<Commit> Commits,   // per sample, last; reads only values computed before it
+        IReadOnlyList<OutputParamUpdate> OutputParams); // per sample, after Outputs and before Commit
 }

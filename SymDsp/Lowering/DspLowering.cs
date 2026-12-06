@@ -43,6 +43,13 @@ namespace SymDsp
 
             var typedOutputs = outputs.Select(o => typer.Coerce(o, sampleType)).ToList();
 
+            var outputLocals = parameters
+                .Where(p => p.Decl.IsOutput)
+                .Select(p => new OutputLocalSymbol(p, sampleType))
+                .ToList();
+
+            var typedOutputParams = outputLocals.Select(l => typer.Coerce(l.Param.Decl.Value!, sampleType)).ToList();
+
             var typedNexts = states
                 .Where(s => s.Decl.Next is not null)
                 .Select(s => (State: s, Value: typer.Coerce(s.Decl.Next!, sampleType)))
@@ -55,12 +62,16 @@ namespace SymDsp
             var hoister = new Hoister(
                 [
                     .. typedOutputs,
+                    .. typedOutputParams,
                     .. typedNexts.Select(n => n.Value),
                     .. typedWrites.Values.SelectMany(w => new[] { w.Index, w.Value }),
                 ],
                 typedWrites);
 
             var loweredOutputs = typedOutputs.Select(hoister.Rewrite).ToList();
+            var outputParamUpdates = outputLocals
+                .Select((l, i) => new OutputParamUpdate(l, hoister.Rewrite(typedOutputParams[i])))
+                .ToList();
 
             var nexts = typedNexts.Select(n => (n.State, Value: hoister.Rewrite(n.Value))).ToList();
 
@@ -112,7 +123,8 @@ namespace SymDsp
                 hoister.Block,
                 hoister.Sample,
                 loweredOutputs,
-                commits);
+                commits,
+                outputParamUpdates);
 
             Namer.AssignNames(program, reservedNames ?? []);
 

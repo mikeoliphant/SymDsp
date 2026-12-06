@@ -145,3 +145,24 @@ public class Crossover2HighEffect : DspEffect
 {
     public override Signal Build(Signal input) => input.Crossover2LR4(Param("cutoff", 1000.0, 20.0, 20000.0)).High;
 }
+
+/// <summary>
+/// Output parameters: the input's last value, a follower's level (state and block-rate coefficients) and a
+/// block-rate value, declared between and after input parameters so they share the index space.
+/// </summary>
+public class OutputParamEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        var gain = Param("gain", 0.5, 0.0, 1.0);
+
+        OutputParam("Last", input, -1.0, 1.0);
+        OutputParam("Level", input.AmpFollowerAR(0.001, 0.05));
+
+        var offset = Param("offset", 0.0, -1.0, 1.0);
+
+        OutputParam("Gain", gain, 0.0, 1.0, new() { Description = "The gain parameter", Power = 2.0 });
+
+        return (input * gain) + offset;
+    }
+}

@@ -4,7 +4,8 @@ namespace SymDsp
     /// Walks a lowered program in the one order every backend uses. A backend only implements the hooks:
     ///
     ///   BeginProcess (load stored values) → Block assignments → BeginSampleLoop (read the input) →
-    ///   Sample assignments → Output → Commits → EndSampleLoop → EndProcess (store state)
+    ///   Sample assignments → Outputs → output parameters → Commits → EndSampleLoop →
+    ///   EndProcess (store state and output parameters)
     /// </summary>
     internal abstract class ProgramWalker
     {
@@ -35,6 +36,9 @@ namespace SymDsp
             for (int i = 0; i < program.Outputs.Count; i++)
                 EmitOutput(i, program.Outputs[i]);
 
+            foreach (var update in program.OutputParams)
+                EmitOutputParam(update);
+
             foreach (var commit in program.Commits)
                 EmitCommit(commit);
 
@@ -48,6 +52,8 @@ namespace SymDsp
         protected abstract void BeginSampleLoop(LoweredProgram program);
         /// <summary>Writes output `index` (0 for a single-output effect) for the current sample.</summary>
         protected abstract void EmitOutput(int index, LExpr output);
+        /// <summary>Sets an output parameter's working copy for the current sample.</summary>
+        protected abstract void EmitOutputParam(OutputParamUpdate update);
         protected abstract void EmitCommit(Commit commit);
         protected abstract void EndSampleLoop(LoweredProgram program);
         protected abstract void EndProcess(LoweredProgram program);
