@@ -48,7 +48,7 @@
         /// left out when the length is a constant. All delays of the same signal share one buffer.
         /// </summary>
         public Signal Delay(Signal samples, double? maxSeconds = null) =>
-            DspGraph.Current.DelayLineFor(Node).Read(samples, minSamples: 0, maxSeconds);
+            DspGraph.Current.DelayLineFor(Node).Read(samples, minSamples: Node is LoopOutputNode ? 1 : 0, maxSeconds);
 
         /// <summary>
         /// The signal delayed by a time in seconds. maxSeconds can be left out when the time is a constant,
@@ -71,9 +71,35 @@
         }
 
         /// <summary>
+        /// Feedback through a delay line whose taps the loop chooses, as in a flanger, chorus or modulated
+        /// echo. loopBody gets the input and the loop's output y, and returns the loop's output, which is
+        /// written to the loop's line. y can only be delayed: every y.Delay(...) (and so StdLib's LinearDelay)
+        /// reads the line, at least 1 sample back, so the taps can be fractional and change every sample. Using
+        /// y undelayed would be a loop with no delay, and compiling refuses it.
+        /// </summary>
+        public Signal DelayLoop(Func<Signal, Signal, Signal> loopBody)
+        {
+            var graph = DspGraph.Current;
+            var line = graph.CreateDelayLine("loop");
+            var loopOutput = new LoopOutputNode(line);
+
+            graph.ShareDelayLine(loopOutput, line);
+
+            Signal next = loopBody(this, new Signal(loopOutput));
+
+            line.Source = next.Node;
+
+            // Delays of the loop's output outside the loop read the same buffer.
+            graph.ShareDelayLine(next.Node, line);
+
+            return next;
+        }
+
+        /// <summary>
         /// Feedback through a delay line, as in an echo or comb filter. loopBody gets the input and the loop's
         /// output from `samples` ago (at least 1 sample), and returns the loop's output, which is written to
-        /// the line. maxSeconds can be left out when the length is a constant.
+        /// the line. maxSeconds can be left out when the length is a constant. DelayLoop is the general form,
+        /// for taps that are fractional or several.
         /// </summary>
         public Signal DelayFeedback(Signal samples, Func<Signal, Signal, Signal> loopBody, double? maxSeconds = null)
         {

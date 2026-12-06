@@ -81,6 +81,17 @@ namespace SymDsp
         public override DspType Type => DspType.Real;
     }
 
+    /// <summary>
+    /// A DelayLoop's output inside its own body. It can only be delayed (by at least one sample, from the
+    /// loop's line): using it directly would make a loop with no delay, so lowering refuses it.
+    /// </summary>
+    internal class LoopOutputNode(DelayLine line) : DspNode
+    {
+        public DelayLine Line { get; } = line;
+
+        public override DspType Type => DspType.Real;
+    }
+
     internal class UnaryNode(UnaryOp op, DspNode operand) : DspNode
     {
         public UnaryOp Op { get; } = op;

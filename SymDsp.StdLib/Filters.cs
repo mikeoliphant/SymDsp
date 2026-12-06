@@ -134,6 +134,19 @@ public static class Filters
         return input.Biquad(b0, b1, 1.0, b1, b0);
     }
 
+    /// <summary>
+    /// A 2nd-order allpass with its poles at radius·e^(±i·theta), as Faust's phaser ap2p: the phase turns
+    /// through 360° around theta (radians per sample), more sharply the closer radius is to 1. Phasers and
+    /// allpass vibratos sweep theta.
+    /// </summary>
+    public static Signal ResonantAllpass2(this Signal input, Signal radius, Signal theta)
+    {
+        Signal a2 = radius * radius;
+        Signal a1 = -2.0 * radius * DspMath.Cos(theta);
+
+        return input.Biquad(a2, a1, 1.0, a1, a2);
+    }
+
     /// <summary>The coefficients of a Butterworth (k = 1/Q = √2) TPT state-variable filter.</summary>
     private readonly record struct SvfCoefficients(Signal G, Signal InvD, Signal TwoInvD, Signal GInvD);
 

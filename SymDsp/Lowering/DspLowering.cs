@@ -211,6 +211,7 @@ namespace SymDsp
                     BinaryNode b => IsSampleRate(b.Left) | IsSampleRate(b.Right),
                     IntrinsicNode i => i.Args.Aggregate(false, (any, a) => IsSampleRate(a) | any),
                     SelectNode s => IsSampleRate(s.Condition) | IsSampleRate(s.IfTrue) | IsSampleRate(s.IfFalse),
+                    LoopOutputNode => throw UndelayedLoopOutput(),
                     _ => throw new NotSupportedException($"Unknown node {node.GetType().Name}."),
                 };
 
@@ -236,6 +237,7 @@ namespace SymDsp
                     IntrinsicNode i => new LIntrinsic(i.Fn, i.Args.Select(a => Coerce(a, NumericType(i))).ToList(), NumericType(i)),
                     SelectNode s => Select(s),
                     DelayReadNode d => DelayRead(d),
+                    LoopOutputNode => throw UndelayedLoopOutput(),
                     _ => throw new NotSupportedException($"Unknown node {node.GetType().Name}."),
                 };
 
@@ -244,6 +246,10 @@ namespace SymDsp
 
                 return expr;
             }
+
+            private static InvalidOperationException UndelayedLoopOutput() =>
+                new("A DelayLoop's output is used without a delay. Inside the loop it can only be delayed " +
+                    "(y.Delay(...) or LinearDelay), at least one sample.");
 
             private LExpr Select(SelectNode s)
             {

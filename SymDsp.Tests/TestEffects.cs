@@ -166,3 +166,47 @@ public class OutputParamEffect : DspEffect
         return (input * gain) + offset;
     }
 }
+
+/// <summary>
+/// A modulated, interpolated feedback delay (a flanger's core): y = x + 0.7·y(n - L), L = 20 + 12·sin(2π·phase)
+/// samples, phase a 3 Hz Phasor. The output also taps y 30 samples back from outside the loop.
+/// </summary>
+public class ModulatedLoopEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        Signal length = 20.0 + (12.0 * DspMath.Sin(((Signal)3.0).Phasor() * (2.0 * Math.PI)));
+
+        var y = input.DelayLoop((x, loop) => x + (0.7 * loop.LinearDelay(length, maxSeconds: 0.01)));
+
+        return y + (0.5 * y.Delay(30));
+    }
+}
+
+/// <summary>The Echo effect, written with DelayLoop (the Echo case runs it at y = x + 0.6·y(n - 96)).</summary>
+public class EchoLoopEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        var feedback = Param("feedback", 0.5, 0.0, 0.95);
+        var time = Param("time", 0.25, 0.001, 1.0);
+
+        var echo = input.DelayLoop((x, loop) => x + (loop.Delay(time * SampleRate, maxSeconds: 1.0) * feedback));
+
+        return echo + (0.5 * echo.Delay(48));
+    }
+}
+
+/// <summary>Taps the loop's output 0 samples back, which the loop raises to 1: y = x + 0.5·y(n - 1).</summary>
+public class ZeroTapLoopEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.DelayLoop((x, loop) => x + (0.5 * loop.Delay(0)));
+}
+
+/// <summary>Uses the loop's output without a delay, which can't be compiled.</summary>
+public class UndelayedLoopEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.DelayLoop((x, loop) => x + (0.5 * loop));
+}
