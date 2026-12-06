@@ -12,6 +12,23 @@ public static class Filters
         return input.Feedback((x, yPrev) => yPrev + alpha * (x - yPrev));
     }
 
+    /// <summary>
+    /// A one-pole smoother, y = (1 - pole)·x + pole·y', as Faust's si.smooth. Starts from 0, so a smoothed
+    /// parameter glides up from 0 when the effect starts.
+    /// </summary>
+    public static Signal Smooth(this Signal input, Signal pole)
+    {
+        Signal gain = 1.0 - pole;
+
+        return input.Feedback((x, yPrev) => (gain * x) + (pole * yPrev));
+    }
+
+    /// <summary>
+    /// Smoothing for a control such as a parameter, as Faust's si.smoo: pole 1 - 44.1/SR, a time constant of
+    /// about 23 ms at any sample rate.
+    /// </summary>
+    public static Signal SmoothControl(this Signal input) => input.Smooth(1.0 - (44.1 / DspGraph.SampleRate));
+
     public static Signal SaturatingOnePole(this Signal input, Signal cutoffHz, Signal drive)
     {
         Signal g = (Math.PI * cutoffHz) / DspGraph.SampleRate;
@@ -35,34 +52,38 @@ public static class Filters
         return y;
     }
 
+    /// <summary>
+    /// The shared part of the 2nd-order Butterworth sections: the bilinear transform with the cutoff prewarped,
+    /// K = tan(π·f/SR), so one tan and one division per update (the RBJ form needs sin and cos). Written as
+    /// f · (π/SR) so the constant part is computed once per block even when f changes per sample.
+    /// </summary>
+    private static (Signal K2, Signal Norm, Signal A1, Signal A2) ButterworthSection(Signal cutoffHz)
+    {
+        Signal k = DspMath.Tan(cutoffHz * (Math.PI / DspGraph.SampleRate));
+        Signal kOverQ = k * (1.0 / ButterworthQ);
+        Signal k2 = k * k;
+        Signal norm = 1.0 / (1.0 + kOverQ + k2);
+
+        Signal a1 = 2.0 * (k2 - 1.0) * norm;
+        Signal a2 = (1.0 - kOverQ + k2) * norm;
+
+        return (k2, norm, a1, a2);
+    }
+
     public static Signal ButterworthLP2(this Signal input, Signal cutoffHz)
     {
-        Signal w0 = (2.0 * Math.PI * cutoffHz) / DspGraph.SampleRate;
-        Signal cosW0 = DspMath.Cos(w0);
-        Signal alpha = DspMath.Sin(w0) / (2.0 * ButterworthQ);
-        Signal invA0 = 1.0 / (1.0 + alpha);
+        var (k2, norm, a1, a2) = ButterworthSection(cutoffHz);
 
-        Signal b1 = (1.0 - cosW0) * invA0;
-        Signal b0 = b1 * 0.5;
-        Signal a1 = (-2.0 * cosW0) * invA0;
-        Signal a2 = (1.0 - alpha) * invA0;
+        Signal b0 = k2 * norm;
 
-        return input.Biquad(b0, b1, b0, a1, a2);
+        return input.Biquad(b0, 2.0 * b0, b0, a1, a2);
     }
 
     public static Signal ButterworthHP2(this Signal input, Signal cutoffHz)
     {
-        Signal w0 = (2.0 * Math.PI * cutoffHz) / DspGraph.SampleRate;
-        Signal cosW0 = DspMath.Cos(w0);
-        Signal alpha = DspMath.Sin(w0) / (2.0 * ButterworthQ);
-        Signal invA0 = 1.0 / (1.0 + alpha);
+        var (_, norm, a1, a2) = ButterworthSection(cutoffHz);
 
-        Signal b0 = (1.0 + cosW0) * 0.5 * invA0;
-        Signal b1 = -(1.0 + cosW0) * invA0;
-        Signal a1 = (-2.0 * cosW0) * invA0;
-        Signal a2 = (1.0 - alpha) * invA0;
-
-        return input.Biquad(b0, b1, b0, a1, a2);
+        return input.Biquad(norm, -2.0 * norm, norm, a1, a2);
     }
 
     /// <summary>

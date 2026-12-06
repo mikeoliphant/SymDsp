@@ -143,6 +143,7 @@ public class CppToolchain
         Directory.CreateDirectory(dir);
 
         File.WriteAllText(Path.Combine(dir, "Effect.h"), effectCase.CompileCpp("Effect", precision));
+        File.WriteAllText(Path.Combine(dir, DspCompiler.CppSupportHeaderName), DspCompiler.CppSupportHeader());
         File.WriteAllText(Path.Combine(dir, "driver.cpp"), DriverSource);
 
         string exePath = Path.Combine(dir, OperatingSystem.IsWindows() ? "driver.exe" : "driver");

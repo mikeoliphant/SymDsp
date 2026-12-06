@@ -4,6 +4,7 @@
     {
         public static Signal Sin(Signal x) => Intrinsic(MathFn.Sin, x);
         public static Signal Cos(Signal x) => Intrinsic(MathFn.Cos, x);
+        public static Signal Tan(Signal x) => Intrinsic(MathFn.Tan, x);
         public static Signal Tanh(Signal x) => Intrinsic(MathFn.Tanh, x);
         public static Signal Exp(Signal x) => Intrinsic(MathFn.Exp, x);
         public static Signal Log(Signal x) => Intrinsic(MathFn.Log, x);

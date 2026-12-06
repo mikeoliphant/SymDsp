@@ -175,12 +175,13 @@
 
     public class ParamDecl
     {
-        internal ParamDecl(string name, double defaultValue, double min, double max)
+        internal ParamDecl(string name, double defaultValue, double min, double max, ParamOptions? options)
         {
             Name = name;
             DefaultValue = defaultValue;
             Min = min;
             Max = max;
+            Options = options ?? new ParamOptions();
 
             Node = new ParamNode(this);
         }
@@ -189,6 +190,9 @@
         public double DefaultValue { get; }
         public double Min { get; }
         public double Max { get; }
+
+        /// <summary>How hosts should present the parameter.</summary>
+        public ParamOptions Options { get; }
 
         internal ParamNode Node { get; }
     }
@@ -218,6 +222,9 @@
         internal InputNode InputNode { get; } = new();
         internal SampleRateNode SampleRateNode { get; } = new();
 
+        /// <summary>The effect's name, description and host hints.</summary>
+        public EffectInfo Info { get; set; } = new();
+
         /// <summary>The effect's output, set when the graph is built.</summary>
         internal DspNode? Output { get; set; }
 
@@ -237,11 +244,20 @@
             public void Dispose() => _current.Value = previous;
         }
 
-        public Signal AddParameter(string name, double defaultValue = 0.0, double min = 0.0, double max = 1.0)
+        /// <summary>
+        /// Declares a parameter, or returns the one already declared with this name (its range and options
+        /// stay as first declared).
+        /// </summary>
+        public Signal AddParameter(
+            string name,
+            double defaultValue = 0.0,
+            double min = 0.0,
+            double max = 1.0,
+            ParamOptions? options = null)
         {
             if (!_paramsByName.TryGetValue(name, out var decl))
             {
-                decl = new ParamDecl(name, defaultValue, min, max);
+                decl = new ParamDecl(name, defaultValue, min, max, options);
 
                 _params.Add(decl);
                 _paramsByName[name] = decl;

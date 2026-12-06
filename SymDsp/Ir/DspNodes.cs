@@ -36,6 +36,7 @@ namespace SymDsp
     {
         Sin,
         Cos,
+        Tan,
         Tanh,
         Exp,
         Log,
