@@ -87,6 +87,38 @@ public static class Filters
     }
 
     /// <summary>
+    /// A peaking (bell) EQ: levelDb of boost or cut at freqHz, bandwidthHz wide, as Faust's fi.peak_eq. The
+    /// bilinear transform of a 2nd-order section with the center prewarped and the bandwidth prewarped too; when
+    /// boosting the pole sets the bandwidth, when cutting the zero does, so boosts and cuts mirror each other.
+    /// Only the level-dependent part is per sample when the level is.
+    /// </summary>
+    public static Signal PeakEq(this Signal input, Signal levelDb, Signal freqHz, Signal bandwidthHz)
+    {
+        Signal sampleRate = DspGraph.SampleRate;
+
+        Signal c = 1.0 / DspMath.Tan(freqHz * (Math.PI / sampleRate));
+        Signal c2 = c * c;
+
+        // a·c and g·a·c, with a = π·B·T / sin(ω·T), the prewarped bandwidth.
+        Signal ac = bandwidthHz * (Math.PI / sampleRate) / DspMath.Sin(freqHz * (2.0 * Math.PI / sampleRate)) * c;
+        Signal gac = DspMath.Abs(levelDb).DbToLinear() * ac;
+
+        Signal boost = levelDb > 0.0;
+        Signal zeroTerm = DspMath.Select(boost, gac, ac);
+        Signal poleTerm = DspMath.Select(boost, ac, gac);
+
+        Signal invD = 1.0 / (1.0 + poleTerm + c2);
+
+        Signal b0 = (1.0 + zeroTerm + c2) * invD;
+        Signal b1 = 2.0 * (1.0 - c2) * invD;
+        Signal b2 = (1.0 - zeroTerm + c2) * invD;
+        Signal a2 = (1.0 - poleTerm + c2) * invD;
+
+        // a1 equals b1: the analog section has equal s² and constant terms in numerator and denominator.
+        return input.Biquad(b0, b1, b2, b1, a2);
+    }
+
+    /// <summary>
     /// 2nd-order Linkwitz-Riley (LR2) allpass equalizer matching the phase shift of an LR4 split at cutoffHz.
     /// </summary>
     public static Signal AllpassLR4(this Signal input, Signal cutoffHz)
