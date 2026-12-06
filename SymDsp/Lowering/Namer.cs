@@ -78,6 +78,9 @@ namespace SymDsp
             if (program.DelayLines.Count > 0)
                 program.WriteIndex.Name = Take("writeIndex");
 
+            foreach (var table in program.Tables)
+                table.Name = Take($"{table.Table.Name}Table");
+
             int tempIndex = 0;
 
             foreach (var a in program.Block.Concat(program.Sample.OfType<Assign>()))

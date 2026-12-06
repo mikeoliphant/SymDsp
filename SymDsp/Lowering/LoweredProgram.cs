@@ -62,6 +62,12 @@ namespace SymDsp
         public int BufferSize(double sampleRate) => DelaySizing.BufferSize(Line.MaxSeconds, Line.MaxSamples, sampleRate);
     }
 
+    /// <summary>A constant table. Its values are stored in double; loads convert to the type they need.</summary>
+    internal class TableSymbol(DspTable table) : Symbol(NumType.F64)
+    {
+        public DspTable Table { get; } = table;
+    }
+
     internal class DelayMaskSymbol() : Symbol(NumType.I32);
 
     /// <summary>The slot every delay line writes this sample (masked per line). Advances by one per sample.</summary>
@@ -157,6 +163,13 @@ namespace SymDsp
         public LExpr Index { get; } = index;
     }
 
+    /// <summary>One entry of a constant table; the index is an I32 already within the table.</summary>
+    internal class LTableLoad(TableSymbol table, LExpr index) : LExpr(table.Type)
+    {
+        public TableSymbol Table { get; } = table;
+        public LExpr Index { get; } = index;
+    }
+
     internal abstract record Statement;
 
     internal record Assign(TempSymbol Target, LExpr Value) : Statement;
@@ -184,5 +197,6 @@ namespace SymDsp
         IReadOnlyList<Statement> Sample, // per sample, in dependency order
         IReadOnlyList<LExpr> Outputs,    // per sample, after Sample and before Commit; one or more
         IReadOnlyList<Commit> Commits,   // per sample, last; reads only values computed before it
-        IReadOnlyList<OutputParamUpdate> OutputParams); // per sample, after Outputs and before Commit
+        IReadOnlyList<OutputParamUpdate> OutputParams, // per sample, after Outputs and before Commit
+        IReadOnlyList<TableSymbol> Tables);  // constant tables the expressions read
 }

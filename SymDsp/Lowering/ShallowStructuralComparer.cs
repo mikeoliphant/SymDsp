@@ -31,6 +31,7 @@ namespace SymDsp
                 (LSelect a, LSelect b) => Same(a.Condition, b.Condition) && Same(a.IfTrue, b.IfTrue) && Same(a.IfFalse, b.IfFalse),
                 (LConvert a, LConvert b) => Same(a.Operand, b.Operand),
                 (LBufferLoad a, LBufferLoad b) => ReferenceEquals(a.Line, b.Line) && Same(a.Index, b.Index),
+                (LTableLoad a, LTableLoad b) => ReferenceEquals(a.Table, b.Table) && Same(a.Index, b.Index),
                 _ => false,
             };
         }
@@ -78,6 +79,10 @@ namespace SymDsp
                     break;
                 case LBufferLoad l:
                     hash.Add(Id(l.Line));
+                    hash.Add(Id(l.Index));
+                    break;
+                case LTableLoad l:
+                    hash.Add(Id(l.Table));
                     hash.Add(Id(l.Index));
                     break;
             }

@@ -80,6 +80,32 @@ public static class Filters
     }
 
     /// <summary>
+    /// A first-order section (a0 divided out), as Faust's fi.tf1: y = b0·x + b1·x' - a1·y', in transposed
+    /// direct form II (one state).
+    /// </summary>
+    public static Signal Tf1(this Signal x, Signal b0, Signal b1, Signal a1)
+    {
+        var s = DspGraph.Current.CreateState("tf1", 0.0);
+
+        Signal y = (b0 * x) + s.Read();
+        s.Write((b1 * x) - (a1 * y));
+
+        return y;
+    }
+
+    /// <summary>
+    /// A first-order Butterworth lowpass by the bilinear transform with the cutoff prewarped, as Faust's
+    /// fi.lowpass(1, f): exactly -3 dB at the cutoff and a zero at Nyquist.
+    /// </summary>
+    public static Signal ButterworthLP1(this Signal input, Signal cutoffHz)
+    {
+        Signal k = DspMath.Tan(cutoffHz * (Math.PI / DspGraph.SampleRate));
+        Signal b = k / (1.0 + k);
+
+        return input.Tf1(b, b, (k - 1.0) / (k + 1.0));
+    }
+
+    /// <summary>
     /// The shared part of the 2nd-order Butterworth sections: the bilinear transform with the cutoff prewarped,
     /// K = tan(π·f/SR), so one tan and one division per update (the RBJ form needs sin and cos). Written as
     /// f · (π/SR) so the constant part is computed once per block even when f changes per sample.

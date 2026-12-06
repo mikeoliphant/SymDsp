@@ -258,3 +258,28 @@ public class FreeverbEffect : DspEffect
         return input.Freeverb(room, decay, damping, maxRoomScale: 1.5);
     }
 }
+
+/// <summary>A four-entry table read at the input × 8 (beyond both ends for the noise signal).</summary>
+public class TableReadEffect : DspEffect
+{
+    public static readonly DspTable Table = new("steps", [10.0, 20.0, 30.0, 40.0]);
+
+    public override Signal Build(Signal input) => Table.Read(input * 8.0);
+}
+
+/// <summary>The same table interpolated at (input + 0.5) × 5, from 0 to past the last entry.</summary>
+public class TableLookupEffect : DspEffect
+{
+    public override Signal Build(Signal input) => TableReadEffect.Table.TableLookup((input + 0.5) * 5.0);
+}
+
+/// <summary>A table read at a block-rate index (a parameter), scaling the input.</summary>
+public class BlockRateTableEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input * TableReadEffect.Table.Read(Param("index", 2.0, 0.0, 3.0));
+}
+
+public class ButterworthLP1Effect : DspEffect
+{
+    public override Signal Build(Signal input) => input.ButterworthLP1(1000.0);
+}

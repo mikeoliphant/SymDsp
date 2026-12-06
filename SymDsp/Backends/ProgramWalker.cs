@@ -72,6 +72,7 @@ namespace SymDsp
             LSelect s => Select(Translate(s.Condition), Translate(s.IfTrue), Translate(s.IfFalse), s.Type),
             LConvert c => Convert(Translate(c.Operand), c.Operand.Type, c.Type),
             LBufferLoad l => Load(l.Line, Translate(l.Index)),
+            LTableLoad t => TableLoad(t.Table, Translate(t.Index)),
             _ => throw new NotSupportedException($"Unknown expression {expr.GetType().Name}."),
         };
 
@@ -86,5 +87,6 @@ namespace SymDsp
         protected abstract T Select(T condition, T ifTrue, T ifFalse, NumType type);
         protected abstract T Convert(T operand, NumType from, NumType to);
         protected abstract T Load(DelayLineSymbol line, T index);
+        protected abstract T TableLoad(TableSymbol table, T index);
     }
 }

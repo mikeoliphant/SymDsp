@@ -71,16 +71,22 @@
             return graph;
         }
 
-        public static string CompileCpp(DspGraph graph, string className, DspPrecision precision = DspPrecision.Double)
+        /// <summary>
+        /// The effect as a C++ header. source, if given, names where the effect is written (such as its .cs file,
+        /// relative to its repository) in the header's first comment, so a reader knows what to edit instead.
+        /// </summary>
+        public static string CompileCpp(DspGraph graph, string className, DspPrecision precision = DspPrecision.Double,
+            string? source = null)
         {
             var program = DspLowering.Lower(graph, precision, reservedNames: [className]);
 
-            return CppBackend.Emit(program, className, graph.Info);
+            return CppBackend.Emit(program, className, graph.Info, source);
         }
 
-        public static string CompileCpp<TEffect>(string? className = null, DspPrecision precision = DspPrecision.Double)
+        public static string CompileCpp<TEffect>(string? className = null, DspPrecision precision = DspPrecision.Double,
+            string? source = null)
             where TEffect : DspEffectBase, new() =>
-            CompileCpp(Build<TEffect>(), className ?? typeof(TEffect).Name, precision);
+            CompileCpp(Build<TEffect>(), className ?? typeof(TEffect).Name, precision, source);
 
         /// <summary>The file name generated C++ headers include for the descriptor types.</summary>
         public const string CppSupportHeaderName = CppBackend.SupportHeaderName;
@@ -92,10 +98,11 @@
         public static void EmitCppFile<TEffect>(
             string outputPath,
             string? className = null,
-            DspPrecision precision = DspPrecision.Double)
+            DspPrecision precision = DspPrecision.Double,
+            string? source = null)
             where TEffect : DspEffectBase, new()
         {
-            string cppCode = CompileCpp<TEffect>(className, precision);
+            string cppCode = CompileCpp<TEffect>(className, precision, source);
 
             File.WriteAllText(outputPath, cppCode);
 

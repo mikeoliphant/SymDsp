@@ -124,7 +124,8 @@ namespace SymDsp
                 hoister.Sample,
                 loweredOutputs,
                 commits,
-                outputParamUpdates);
+                outputParamUpdates,
+                typer.Tables);
 
             Namer.AssignNames(program, reservedNames ?? []);
 
@@ -149,6 +150,10 @@ namespace SymDsp
             private readonly Dictionary<ParamDecl, ParamSymbol> _params = parameters.ToDictionary(p => p.Decl);
             private readonly Dictionary<StateDecl, StateSymbol> _states = states.ToDictionary(s => s.Decl);
             private readonly Dictionary<DelayLine, DelayLineSymbol> _delayLines = delayLines.ToDictionary(l => l.Line);
+            private readonly Dictionary<DspTable, TableSymbol> _tables = new(ReferenceEqualityComparer.Instance);
+
+            /// <summary>The tables read so far, in the order first read.</summary>
+            public List<TableSymbol> Tables { get; } = [];
 
             // Every SampleRateNode types to the sample rate symbol, so tap limits can use this one.
             private readonly SampleRateNode _sampleRateNode = new();
@@ -211,6 +216,7 @@ namespace SymDsp
                     BinaryNode b => IsSampleRate(b.Left) | IsSampleRate(b.Right),
                     IntrinsicNode i => i.Args.Aggregate(false, (any, a) => IsSampleRate(a) | any),
                     SelectNode s => IsSampleRate(s.Condition) | IsSampleRate(s.IfTrue) | IsSampleRate(s.IfFalse),
+                    TableReadNode t => IsSampleRate(t.Index),
                     LoopOutputNode => throw UndelayedLoopOutput(),
                     _ => throw new NotSupportedException($"Unknown node {node.GetType().Name}."),
                 };
@@ -237,6 +243,7 @@ namespace SymDsp
                     IntrinsicNode i => new LIntrinsic(i.Fn, i.Args.Select(a => Coerce(a, NumericType(i))).ToList(), NumericType(i)),
                     SelectNode s => Select(s),
                     DelayReadNode d => DelayRead(d),
+                    TableReadNode t => TableRead(t),
                     LoopOutputNode => throw UndelayedLoopOutput(),
                     _ => throw new NotSupportedException($"Unknown node {node.GetType().Name}."),
                 };
@@ -259,6 +266,31 @@ namespace SymDsp
                     Coerce(s.Condition, NumType.Bool),
                     Coerce(s.IfTrue, resultType),
                     Coerce(s.IfFalse, resultType));
+            }
+
+            /// <summary>table[index], the index clamped to the table and truncated, in the read's numeric type.</summary>
+            private LExpr TableRead(TableReadNode t)
+            {
+                if (!_tables.TryGetValue(t.Table, out var table))
+                {
+                    table = new TableSymbol(t.Table);
+                    _tables[t.Table] = table;
+                    Tables.Add(table);
+                }
+
+                // As for delay lengths: Max(0, Min(index, last)) also sends NaN to 0 in C++.
+                DspNode clamped = new BinaryNode(
+                    BinaryOp.Max,
+                    new ConstNode(0.0),
+                    new BinaryNode(BinaryOp.Min, t.Index, new ConstNode(t.Table.Count - 1)));
+
+                LExpr real = Coerce(clamped, NumericType(clamped));
+
+                // Truncation, which is the floor here, since the value is at least 0.
+                LExpr index = Merge(new LConvert(real, NumType.I32));
+                LExpr load = Merge(new LTableLoad(table, index));
+
+                return Convert(load, NumericType(t));
             }
 
             /// <summary>buffer[(writeIndex - length) &amp; mask], or the store's own slot for length 0.</summary>
@@ -407,6 +439,7 @@ namespace SymDsp
                     LSelect s => new LSelect(Rewrite(s.Condition), Rewrite(s.IfTrue), Rewrite(s.IfFalse)),
                     LConvert c => new LConvert(Rewrite(c.Operand), c.Type),
                     LBufferLoad l => new LBufferLoad(l.Line, Rewrite(l.Index)),
+                    LTableLoad l => new LTableLoad(l.Table, Rewrite(l.Index)),
                     _ => throw new NotSupportedException($"Unknown expression {expr.GetType().Name}."),
                 };
 
@@ -450,6 +483,7 @@ namespace SymDsp
                 LSelect s => [s.Condition, s.IfTrue, s.IfFalse],
                 LConvert c => [c.Operand],
                 LBufferLoad l => [l.Index],
+                LTableLoad l => [l.Index],
                 _ => [],
             };
         }

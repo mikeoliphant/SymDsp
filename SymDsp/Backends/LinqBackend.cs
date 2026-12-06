@@ -352,6 +352,10 @@ namespace SymDsp
             protected override LinqExpr Load(DelayLineSymbol line, LinqExpr index) =>
                 LinqExpr.ArrayIndex(backend.Local(line), index);
 
+            // The values are constant, so the compiled delegate holds the array itself.
+            protected override LinqExpr TableLoad(TableSymbol table, LinqExpr index) =>
+                LinqExpr.ArrayIndex(LinqExpr.Constant(table.Table.ValuesArray), index);
+
             // MathF for float, Math for double, so float math stays in float.
             private static MethodInfo MathMethod(string name, NumType type, int argCount)
             {

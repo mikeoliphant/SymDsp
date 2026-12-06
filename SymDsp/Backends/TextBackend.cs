@@ -109,6 +109,8 @@ namespace SymDsp
                 backend.ConvertExpr(operand, from, to);
 
             protected override string Load(DelayLineSymbol line, string index) => $"{line.Name}[{index}]";
+
+            protected override string TableLoad(TableSymbol table, string index) => $"{table.Name}[{index}]";
         }
     }
 }

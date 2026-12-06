@@ -146,6 +146,15 @@ namespace SymDsp
             IfTrue.Type == DspType.Bool && IfFalse.Type == DspType.Bool ? DspType.Bool : DspType.Real;
     }
 
+    /// <summary>One entry of a constant table. Lowering truncates the index and clamps it to the table.</summary>
+    internal class TableReadNode(DspTable table, DspNode index) : DspNode
+    {
+        public DspTable Table { get; } = table;
+        public DspNode Index { get; } = index;
+
+        public override DspType Type => DspType.Real;
+    }
+
     /// <summary>
     /// One tap of a delay line: the line's signal, Length samples ago. Lowering clamps the length to
     /// [MinSamples, MaxSeconds × sample rate + MaxSamples] and truncates it to whole samples.

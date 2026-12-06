@@ -2,7 +2,8 @@
 
 public static class Reverbs
 {
-    // Jezar's Freeverb tunings, in samples at 44.1 kHz.
+    // Freeverb is by Jezar at Dreampoint (2000), released into the public domain; these are its tunings, in
+    // samples at 44.1 kHz.
     private const double TuningSampleRate = 44100.0;
 
     private static readonly int[] FreeverbCombTunings = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
