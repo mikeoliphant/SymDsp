@@ -29,6 +29,33 @@ public static class Filters
     /// </summary>
     public static Signal SmoothControl(this Signal input) => input.Smooth(1.0 - (44.1 / DspGraph.SampleRate));
 
+    /// <summary>
+    /// SmoothControl that starts at its input's first value (after Prepare or Reset) instead of gliding up
+    /// from 0: for controls where the glide would be heard, such as feedback or a wet level.
+    /// </summary>
+    public static Signal SmoothControlFromFirst(this Signal input) =>
+        input.SmoothFromFirst(1.0 - (44.1 / DspGraph.SampleRate));
+
+    /// <summary>
+    /// A glide: a one-pole smoother with a time constant in seconds (63% of a change after that time) that
+    /// starts at its input's first value. For delay lengths, which bend the pitch while they move.
+    /// </summary>
+    public static Signal GlideFromFirst(this Signal input, double seconds) =>
+        input.SmoothFromFirst(DspMath.Exp(-1.0 / (seconds * DspGraph.SampleRate)));
+
+    /// <summary>Smooth (pole as there) starting at the input's first value after Prepare or Reset.</summary>
+    public static Signal SmoothFromFirst(this Signal input, Signal pole)
+    {
+        var started = DspGraph.Current.CreateState("started", 0.0);
+
+        Signal smoothed = input.Feedback(
+            (x, yPrev) => DspMath.Select(started.Read() > 0.5, x + ((yPrev - x) * pole), x));
+
+        started.Write(1.0);
+
+        return smoothed;
+    }
+
     public static Signal SaturatingOnePole(this Signal input, Signal cutoffHz, Signal drive)
     {
         Signal g = (Math.PI * cutoffHz) / DspGraph.SampleRate;

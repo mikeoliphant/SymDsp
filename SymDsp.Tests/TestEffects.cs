@@ -210,3 +210,51 @@ public class UndelayedLoopEffect : DspEffect
     public override Signal Build(Signal input) =>
         input.DelayLoop((x, loop) => x + (0.5 * loop));
 }
+
+/// <summary>AllpassDelay at a length gliding between 14 and 26 samples (a 3 Hz sine).</summary>
+public class GlidingAllpassDelayEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        Signal length = 20.0 + (6.0 * DspMath.Sin(((Signal)3.0).Phasor() * (2.0 * Math.PI)));
+
+        return input.AllpassDelay(length, maxSeconds: 0.001);
+    }
+}
+
+/// <summary>AllpassDelay at a whole length, which should be a plain delay.</summary>
+public class WholeAllpassDelayEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.AllpassDelay(12.0, maxSeconds: 0.001);
+}
+
+public class WholeDelayEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.Delay(12.0);
+}
+
+/// <summary>A Freeverb comb into a Freeverb allpass, at fractional lengths.</summary>
+public class FreeverbStagesEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.FreeverbComb(30.4, 0.8, 0.3, maxSeconds: 0.001).FreeverbAllpass(11.7, 0.5, maxSeconds: 0.001);
+}
+
+/// <summary>The value parameter through SmoothControlFromFirst.</summary>
+public class SmoothFromFirstEffect : DspEffect
+{
+    public override Signal Build(Signal input) => Param("value", 0.7, 0.0, 1.0).SmoothControlFromFirst();
+}
+
+/// <summary>StdLib's Freeverb, fully wet.</summary>
+public class FreeverbEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        var room = Param("room", 1.0, 0.5, 1.5);
+        var decay = Param("decay", 0.3, 0.1, 10.0);
+        var damping = Param("damping", 20000.0, 1000.0, 20000.0);
+
+        return input.Freeverb(room, decay, damping, maxRoomScale: 1.5);
+    }
+}
