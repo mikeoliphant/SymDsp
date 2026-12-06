@@ -11,3 +11,7 @@ SymDsp uses the same [ComputerAlgebra](https://github.com/dsharlet/ComputerAlgeb
 
 The main difference between SymDsp and Faust is the language. Faust is a custom, functional language for describing signal flow. SymDsp does something similar, but lives inside the familiar
 language framework of C#.
+
+## Status
+
+SymDsp is very much a work in progress. Still, it is mature enough that it has been used to replace most of the (previously faust-generated) guitar effects in [Stompbox](https://github.com/mikeoliphant/Stompbox).
