@@ -1,9 +1,15 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="..\SymDsp.Package.props" />
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Description>SymDsp's standard library: filters and crossovers, delays, oscillators, dynamics, reverbs, analyzers and tables: building blocks for SymDsp effects.</Description>
   </PropertyGroup>
 
   <ItemGroup>

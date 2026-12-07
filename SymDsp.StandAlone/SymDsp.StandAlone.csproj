@@ -9,9 +9,11 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="..\Dependencies\AudioPlugSharp\AudioPlugSharpStandalone\AudioPlugSharpStandalone.csproj" />
-	  <ProjectReference Include="..\Dependencies\AudioPlugSharp\AudioPlugSharpUILayout\AudioPlugSharpUILayout.csproj" />
-	  <ProjectReference Include="..\Dependencies\AudioPlugSharp\AudioPlugSharp\AudioPlugSharp.csproj" />
+	  <!-- AudioPlugSharpStandalone's package also brings AppPublish.targets: a publish puts only the executable in the
+	       publish folder, everything else in lib -->
+	  <PackageReference Include="AudioPlugSharpStandalone" Version="$(AudioPlugSharpVersion)" />
+	  <PackageReference Include="AudioPlugSharpUILayout" Version="$(AudioPlugSharpVersion)" />
+	  <PackageReference Include="AudioPlugSharp" Version="$(AudioPlugSharpVersion)" />
 	  <ProjectReference Include="..\SymDsp.AudioPlugSharp\SymDsp.AudioPlugSharp.csproj" />
 	  <ProjectReference Include="..\SymDsp.Examples\SymDsp.Examples.csproj" />
 	  <ProjectReference Include="..\SymDsp.StdLib\SymDsp.StdLib.csproj" />

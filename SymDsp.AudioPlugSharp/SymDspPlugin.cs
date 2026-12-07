@@ -23,10 +23,11 @@ public abstract class SymDspPlugin<TEffect> : AudioPluginUILayout
         PluginCategory = "Fx";
         PluginVersion = "1.0.0";
 
-        // Derived from the effect's full type name, so renaming or moving the effect class changes the ID
-        // and DAW sessions lose the plugin. To keep an ID across renames, set PluginID in the derived
-        // plugin's constructor.
-        PluginID = StablePluginId.FromName(typeof(TEffect).FullName ?? typeof(TEffect).Name);
+        // The effect's full type name, so renaming or moving the effect class changes the ID and DAW sessions
+        // lose the plugin. To keep an ID across renames, set PluginID in the derived plugin's constructor.
+        // AudioPlugSharp makes the VST3 ID from the FNV-1a hash of this string, the same hash SymDsp used for
+        // its numeric IDs before AudioPlugSharp took string IDs: VST3 sessions saved before still find the plugin.
+        PluginID = typeof(TEffect).FullName ?? typeof(TEffect).Name;
         //HasUserInterface = false; // Uses DAW host's generic parameter sliders
 
         // Build and JIT-compile the DSP graph once at plugin startup

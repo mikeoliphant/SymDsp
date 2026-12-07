@@ -1,0 +1,21 @@
+# Builds and tests SymDsp on Windows x64, Linux x64, Linux arm64 and macOS arm64, makes its NuGet packages (SymDsp,
+# SymDsp.StdLib) and tries them on each platform; the packages are attached to the run as an artifact. See package.yml.
+name: Build
+
+on:
+  workflow_dispatch:
+  # Documentation-only changes run nothing
+  pull_request:
+    paths-ignore: ['**.md']
+  push:
+    branches: [master]
+    paths-ignore: ['**.md']
+
+# One run per branch or pull request: a newer push cancels the run still going for the older one
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    uses: ./.github/workflows/package.yml
