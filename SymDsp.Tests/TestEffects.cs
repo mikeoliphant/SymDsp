@@ -259,6 +259,58 @@ public class FreeverbEffect : DspEffect
     }
 }
 
+/// <summary>FreeverbStagesEffect with whole-sample taps.</summary>
+public class WholeSampleFreeverbStagesEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.FreeverbComb(30.0, 0.8, 0.3, maxSeconds: 0.001, interpolate: false)
+            .FreeverbAllpass(11.0, 0.5, maxSeconds: 0.001, interpolate: false);
+}
+
+/// <summary>StdLib's FixedRoomFreeverb at 1.2 × Freeverb's tunings, fully wet.</summary>
+public class FixedRoomFreeverbEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        var damping = Param("damping", 20000.0, 1000.0, 20000.0);
+
+        return input.FixedRoomFreeverb(1.2, 0.3, damping);
+    }
+}
+
+/// <summary>StdLib's Plate, fully wet.</summary>
+public class PlateEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.Plate(Param("decay", 2.0, 0.1, 10.0), Param("damping", 20000.0, 1000.0, 20000.0));
+}
+
+/// <summary>StdLib's ShimmerPlate at 10 s, shifting by `semitones` with a 50 ms window.</summary>
+public class ShimmerPlateEffect : DspEffect
+{
+    public override Signal Build(Signal input)
+    {
+        var shimmer = Param("shimmer", 1.0, 0.0, 1.0);
+        var semitones = Param("semitones", 12.0, -12.0, 12.0);
+
+        return input.ShimmerPlate(10.0, 20000.0, shimmer, line => line.PitchShift(semitones, 0.05));
+    }
+}
+
+/// <summary>StdLib's PitchShift with a 20 ms window.</summary>
+public class PitchShiftEffect : DspEffect
+{
+    public override Signal Build(Signal input) => input.PitchShift(Param("semitones", 12.0, -24.0, 24.0), 0.02);
+}
+
+/// <summary>A shimmer-style loop: the input plus half the loop's output an octave up, written back to the loop.
+/// The shifter reads the loop's own line.</summary>
+public class PitchShiftLoopEffect : DspEffect
+{
+    public override Signal Build(Signal input) =>
+        input.DelayLoop((x, loop) => x + (0.5 * loop.PitchShift(12.0, 0.02)));
+}
+
 /// <summary>A four-entry table read at the input × 8 (beyond both ends for the noise signal).</summary>
 public class TableReadEffect : DspEffect
 {

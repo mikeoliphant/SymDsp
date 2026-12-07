@@ -136,4 +136,66 @@ public class ReverbTests
             Assert.InRange(db, -1.0, 1.0);
         }
     }
+
+    /// <summary>The comb and allpass with whole-sample taps (interpolate: false), against direct computation.</summary>
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void WholeSampleFreeverbStagesMatchDirectComputation(string backend)
+    {
+        var x = TestSignals.Noise.Samples;
+
+        var line = new double[x.Length];
+        var combOut = new double[x.Length];
+        var apLine = new double[x.Length];
+        var expected = new float[x.Length];
+
+        double lowpass = 0.0;
+
+        for (int n = 0; n < x.Length; n++)
+        {
+            // Comb: out = the line 30 back; line = x + 0.8 · lowpass(out), lowpass pole 0.3.
+            combOut[n] = At(line, n - 30);
+            lowpass = (0.7 * combOut[n]) + (0.3 * lowpass);
+            line[n] = x[n] + (0.8 * lowpass);
+
+            // Allpass: line = in + 0.5 · (the line 11 back); out = (the line 11 back) - in.
+            double tap = At(apLine, n - 11);
+
+            apLine[n] = combOut[n] + (0.5 * tap);
+            expected[n] = (float)(tap - combOut[n]);
+        }
+
+        var effectCase = EffectCase.Create<WholeSampleFreeverbStagesEffect>("WholeSampleFreeverbStages");
+
+        SignalAssert.Close(expected, Run(backend, effectCase, x), Tolerance, "WholeSampleFreeverbStages");
+    }
+
+    [Theory]
+    [MemberData(nameof(Backends))]
+    public void FixedRoomFreeverbKeepsNoiseAtItsLevel(string backend)
+    {
+        var random = new Random(3);
+        var x = new float[(int)TestSignals.SampleRate];
+
+        for (int i = 0; i < x.Length; i++)
+            x[i] = (float)(random.NextDouble() - 0.5);
+
+        foreach (double damping in new[] { 20000.0, 1000.0, 5000.0 })
+        {
+            var effectCase = EffectCase.Create<FixedRoomFreeverbEffect>("FixedRoomFreeverb", [("damping", damping)]);
+            var y = Run(backend, effectCase, x);
+
+            double inEnergy = 0.0, outEnergy = 0.0;
+
+            for (int i = x.Length / 2; i < x.Length; i++)
+            {
+                inEnergy += (double)x[i] * x[i];
+                outEnergy += (double)y[i] * y[i];
+            }
+
+            double db = 10.0 * Math.Log10(outEnergy / inEnergy);
+
+            Assert.InRange(db, -1.0, 1.0);
+        }
+    }
 }
