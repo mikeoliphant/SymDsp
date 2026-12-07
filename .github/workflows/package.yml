@@ -138,7 +138,9 @@ jobs:
           - rid: osx-arm64
             os: macos-latest
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # Long, though the job takes a minute or two: the wait for a runner counts, and macOS arm64 runners can be scarce
+    # (at 15 minutes the macOS job was cancelled before it got one)
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
