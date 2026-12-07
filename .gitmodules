@@ -1,6 +1,0 @@
-[submodule "Dependencies/ComputerAlgebra"]
-	path = Dependencies/ComputerAlgebra
-	url = https://github.com/dsharlet/ComputerAlgebra
-[submodule "Dependencies/AudioPlugSharp"]
-	path = Dependencies/AudioPlugSharp
-	url = https://github.com/mikeoliphant/AudioPlugSharp
