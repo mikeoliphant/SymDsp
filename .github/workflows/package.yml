@@ -1,6 +1,10 @@
-# Builds SymDsp's NuGet packages, called by the Build and Release workflows. The tests run on every platform (with that
-# platform's C++ compiler for the C++ backend), then the packages are made and tried on every platform as a consumer
-# would use them.
+# Builds SymDsp's NuGet packages, called by the Release workflow, or by hand (Actions > Package > Run workflow) to try
+# the packaging without a release. The tests run on every platform (with that platform's C++ compiler for the C++
+# backend), then the packages are made and tried on every platform as a consumer would use them.
+#
+# The Build workflow calls it with build_only: the build and the tests, no packages. Packing and trying the packages take
+# a second round of runners (macOS ones can take many minutes to get), for packaging that rarely changes; the release
+# tries them before it tags anything.
 #
 # The packages (each with its symbols, .snupkg), all managed code, one version:
 #   SymDsp          lib/net10.0/SymDsp.dll and its doc comments
@@ -11,12 +15,17 @@
 name: Package
 
 on:
+  workflow_dispatch:
   workflow_call:
     inputs:
       ref:
         description: "The commit to build (default: the workflow's)"
         type: string
         required: false
+      build_only:
+        description: "Build and test only: no packages"
+        type: boolean
+        default: false
 
 env:
   DOTNET_NOLOGO: true
@@ -67,9 +76,11 @@ jobs:
         summary=$(grep -E 'Passed!|Failed!' test.log | tail -1)
         if ! echo "$summary" | grep -qE 'Skipped: +0,'; then echo "Tests were skipped (no C++ compiler?): $summary"; exit 1; fi
 
+  # Not for the Build workflow (build_only). Run by hand, inputs.build_only is empty, so it runs
   pack:
     name: Pack
     needs: test
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

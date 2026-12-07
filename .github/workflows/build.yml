@@ -1,5 +1,5 @@
-# Builds and tests SymDsp on Windows x64, Linux x64, Linux arm64 and macOS arm64, makes its NuGet packages (SymDsp,
-# SymDsp.StdLib) and tries them on each platform; the packages are attached to the run as an artifact. See package.yml.
+# Builds and tests SymDsp on Windows x64, Linux x64, Linux arm64 and macOS arm64: package.yml's test job. The NuGet
+# packages (SymDsp, SymDsp.StdLib) are made and tried by the Release workflow, or by running Package by hand.
 name: Build
 
 on:
@@ -19,3 +19,5 @@ concurrency:
 jobs:
   package:
     uses: ./.github/workflows/package.yml
+    with:
+      build_only: true
