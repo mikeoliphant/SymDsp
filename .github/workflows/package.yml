@@ -1,10 +1,6 @@
 # Builds SymDsp's NuGet packages, called by the Release workflow, or by hand (Actions > Package > Run workflow) to try
-# the packaging without a release. The tests run on every platform (with that platform's C++ compiler for the C++
-# backend), then the packages are made and tried on every platform as a consumer would use them.
-#
-# The Build workflow calls it with build_only: the build and the tests, no packages. Packing and trying the packages take
-# a second round of runners (macOS ones can take many minutes to get), for packaging that rarely changes; the release
-# tries them before it tags anything.
+# the packaging without a release. The Build workflow builds and tests on every platform (macOS included), then the
+# packages are made and tried on every platform as a consumer would use them.
 #
 # The packages (each with its symbols, .snupkg), all managed code, one version:
 #   SymDsp          lib/net10.0/SymDsp.dll and its doc comments
@@ -22,65 +18,22 @@ on:
         description: "The commit to build (default: the workflow's)"
         type: string
         required: false
-      build_only:
-        description: "Build and test only: no packages"
-        type: boolean
-        default: false
 
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  # The build and the tests on each platform. The C++ backend's tests are compiled with MSVC on Windows, GCC on Linux and Apple Clang on
-  # macOS (SymDsp.Tests/CppToolchain.cs); without a compiler they'd be skipped, so a skipped test fails the job.
-  test:
-    name: Test (${{ matrix.rid }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - rid: win-x64
-            os: windows-latest
-          - rid: linux-x64
-            os: ubuntu-latest
-          - rid: linux-arm64
-            os: ubuntu-24.04-arm
-          - rid: osx-arm64
-            os: macos-latest
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+  # The build and the tests on every platform, macOS included (build.yml)
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ inputs.ref }}
+      macos: true
 
-    steps:
-    - name: Checkout
-      uses: actions/checkout@v7
-      with:
-        ref: ${{ inputs.ref }}
-
-    - name: Setup .NET
-      uses: actions/setup-dotnet@v6
-      with:
-        dotnet-version: 10.0.x
-
-    - name: Build
-      # Everything, the plugin and standalone projects (AudioPlugSharp from NuGet) included, though only the tests run
-      run: dotnet build SymDsp.slnx -c Release
-
-    - name: Test
-      run: |
-        dotnet test SymDsp.Tests/SymDsp.Tests.csproj -c Release --no-build 2>&1 | tee test.log
-
-        summary=$(grep -E 'Passed!|Failed!' test.log | tail -1)
-        if ! echo "$summary" | grep -qE 'Skipped: +0,'; then echo "Tests were skipped (no C++ compiler?): $summary"; exit 1; fi
-
-  # Not for the Build workflow (build_only). Run by hand, inputs.build_only is empty, so it runs
   pack:
     name: Pack
-    needs: test
-    if: ${{ !inputs.build_only }}
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
 

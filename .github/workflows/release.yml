@@ -98,7 +98,7 @@ jobs:
           echo "new_tag=$new_tag"
         } >> "$GITHUB_OUTPUT"
 
-  # The packages, as Build makes them (package.yml), of the commit checked
+  # The packages (package.yml, which builds and tests with build.yml), of the commit checked
   package:
     needs: check
     uses: ./.github/workflows/package.yml
