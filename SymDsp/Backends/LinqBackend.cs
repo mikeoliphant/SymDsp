@@ -5,20 +5,14 @@ namespace SymDsp
     using LinqExpr = System.Linq.Expressions.Expression;
     using LinqParam = System.Linq.Expressions.ParameterExpression;
 
-    public class JitDspInstance
+    /// <summary>
+    /// An effect compiled once by the JIT backend, to make any number of instances of: the compiled code and the
+    /// effect's layout are shared, each instance has its own state, parameter values and delay buffers. Immutable,
+    /// so instances can be made on any thread.
+    /// </summary>
+    public class JitDspProgram
     {
-        private readonly Action<float[], float[][], int, double[], Array[]> _processDelegate;
-        private readonly Dictionary<string, int> _paramSlots;
-        private readonly HashSet<string> _outputParams;
-        private readonly double[] _storage;
-        private readonly IReadOnlyList<DelayLineSymbol> _delayLines;
-        private readonly Type _bufferElementType;
-        private readonly Array[] _buffers;
-
-        // Reused by the single-output Process, so it doesn't allocate per call.
-        private readonly float[][] _singleOutput = new float[1][];
-
-        internal JitDspInstance(
+        internal JitDspProgram(
             Action<float[], float[][], int, double[], Array[]> processDelegate,
             Dictionary<string, int> paramSlots,
             double[] initialStorage,
@@ -27,44 +21,85 @@ namespace SymDsp
             int numOutputs,
             IReadOnlyList<string> outputParameterNames)
         {
-            _processDelegate = processDelegate;
-            _paramSlots = paramSlots;
-            _storage = initialStorage;
-            _delayLines = delayLines;
-            _bufferElementType = bufferElementType;
-            _buffers = new Array[delayLines.Count];
-
+            ProcessDelegate = processDelegate;
+            ParamSlots = paramSlots;
+            InitialStorage = initialStorage;
+            DelayLines = delayLines;
+            BufferElementType = bufferElementType;
             NumOutputs = numOutputs;
             OutputParameterNames = outputParameterNames;
-            _outputParams = outputParameterNames.ToHashSet();
-
-            Prepare(initialStorage[LinqBackend.SampleRateSlot]);
+            OutputParams = outputParameterNames.ToHashSet();
         }
+
+        internal Action<float[], float[][], int, double[], Array[]> ProcessDelegate { get; }
+        internal Dictionary<string, int> ParamSlots { get; }
+        internal HashSet<string> OutputParams { get; }
+
+        /// <summary>A new instance's storage: the sample rate, then the parameters' defaults and the states' initial values.</summary>
+        internal double[] InitialStorage { get; }
+
+        internal IReadOnlyList<DelayLineSymbol> DelayLines { get; }
+        internal Type BufferElementType { get; }
 
         /// <summary>1, or more for a DspMultiOutputEffect.</summary>
         public int NumOutputs { get; }
 
+        /// <summary>The output parameters' names, in declaration order.</summary>
+        public IReadOnlyList<string> OutputParameterNames { get; }
+
+        /// <summary>
+        /// A new instance, at its starting state and default parameter values, prepared for 48 kHz (call Prepare
+        /// for another rate).
+        /// </summary>
+        public JitDspInstance CreateInstance() => new JitDspInstance(this);
+    }
+
+    public class JitDspInstance
+    {
+        private readonly JitDspProgram _program;
+        private readonly double[] _storage;
+        private readonly Array[] _buffers;
+
+        // Reused by the single-output Process, so it doesn't allocate per call.
+        private readonly float[][] _singleOutput = new float[1][];
+
+        internal JitDspInstance(JitDspProgram program)
+        {
+            _program = program;
+            _storage = (double[])program.InitialStorage.Clone();
+            _buffers = new Array[program.DelayLines.Count];
+
+            Prepare(_storage[LinqBackend.SampleRateSlot]);
+        }
+
+        /// <summary>The compiled effect this is an instance of, to make more instances.</summary>
+        public JitDspProgram Program => _program;
+
+        /// <summary>1, or more for a DspMultiOutputEffect.</summary>
+        public int NumOutputs => _program.NumOutputs;
+
+        /// <summary>Sets the sample rate and makes the delay buffers for it (cleared).</summary>
         public void Prepare(double sampleRate)
         {
             _storage[LinqBackend.SampleRateSlot] = sampleRate;
 
-            for (int i = 0; i < _delayLines.Count; i++)
-                _buffers[i] = Array.CreateInstance(_bufferElementType, _delayLines[i].BufferSize(sampleRate));
+            for (int i = 0; i < _program.DelayLines.Count; i++)
+                _buffers[i] = Array.CreateInstance(_program.BufferElementType, _program.DelayLines[i].BufferSize(sampleRate));
         }
 
         /// <summary>Sets an input parameter. Unknown names and output parameters are ignored.</summary>
         public void SetParameter(string name, double value)
         {
-            if (_paramSlots.TryGetValue(name, out int slot) && !_outputParams.Contains(name))
+            if (_program.ParamSlots.TryGetValue(name, out int slot) && !_program.OutputParams.Contains(name))
                 _storage[slot] = value;
         }
 
         /// <summary>The output parameters' names, in declaration order.</summary>
-        public IReadOnlyList<string> OutputParameterNames { get; }
+        public IReadOnlyList<string> OutputParameterNames => _program.OutputParameterNames;
 
         /// <summary>Any parameter's value; an output parameter's is from the last sample of the last Process call.</summary>
         public double GetParameter(string name) =>
-            _paramSlots.TryGetValue(name, out int slot)
+            _program.ParamSlots.TryGetValue(name, out int slot)
                 ? _storage[slot]
                 : throw new ArgumentException($"There's no parameter named '{name}'.", nameof(name));
 
@@ -76,7 +111,7 @@ namespace SymDsp
 
             _singleOutput[0] = output;
 
-            _processDelegate(input, _singleOutput, numSamples, _storage, _buffers);
+            _program.ProcessDelegate(input, _singleOutput, numSamples, _storage, _buffers);
         }
 
         public void Process(float[] input, float[] output) => Process(input, output, input.Length);
@@ -87,7 +122,7 @@ namespace SymDsp
             if (outputs.Length != NumOutputs)
                 throw new ArgumentException($"The effect has {NumOutputs} outputs, not {outputs.Length}.", nameof(outputs));
 
-            _processDelegate(input, outputs, numSamples, _storage, _buffers);
+            _program.ProcessDelegate(input, outputs, numSamples, _storage, _buffers);
         }
     }
 
@@ -124,14 +159,14 @@ namespace SymDsp
             _current = _body;
         }
 
-        public static JitDspInstance Compile(LoweredProgram program)
+        public static JitDspProgram Compile(LoweredProgram program)
         {
             var backend = new LinqBackend();
 
             return backend.CompileProgram(program);
         }
 
-        private JitDspInstance CompileProgram(LoweredProgram program)
+        private JitDspProgram CompileProgram(LoweredProgram program)
         {
             var initialStorage = new List<double> { 48000.0 };
             _slots[program.SampleRate] = SampleRateSlot;
@@ -165,7 +200,7 @@ namespace SymDsp
                 LinqExpr.Block(_locals.Values.Concat(_outputLocals).Append(_i), _body),
                 _in, _out, _numSamples, _storage, _buffers);
 
-            return new JitDspInstance(
+            return new JitDspProgram(
                 lambda.Compile(),
                 paramSlots,
                 initialStorage.ToArray(),

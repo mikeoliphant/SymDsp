@@ -111,12 +111,27 @@
             File.WriteAllText(supportPath, CppSupportHeader());
         }
 
-        public static JitDspInstance CompileJit(DspGraph graph, DspPrecision precision = DspPrecision.Double)
+        /// <summary>
+        /// Compiles the graph with the JIT backend, once, for any number of instances
+        /// (<see cref="JitDspProgram.CreateInstance"/>): the way to run several of the same effect.
+        /// </summary>
+        public static JitDspProgram CompileJitProgram(DspGraph graph, DspPrecision precision = DspPrecision.Double)
         {
             var program = DspLowering.Lower(graph, precision);
 
             return LinqBackend.Compile(program);
         }
+
+        public static JitDspProgram CompileJitProgram<TEffect>(DspPrecision precision = DspPrecision.Double)
+            where TEffect : DspEffectBase, new() =>
+            CompileJitProgram(Build<TEffect>(), precision);
+
+        /// <summary>
+        /// Compiles the graph with the JIT backend and makes one instance. For more instances of the same effect, use
+        /// <see cref="CompileJitProgram(DspGraph, DspPrecision)"/> (or this instance's Program), which compiles once.
+        /// </summary>
+        public static JitDspInstance CompileJit(DspGraph graph, DspPrecision precision = DspPrecision.Double) =>
+            CompileJitProgram(graph, precision).CreateInstance();
 
         public static JitDspInstance CompileJit<TEffect>(DspPrecision precision = DspPrecision.Double)
             where TEffect : DspEffectBase, new() =>
